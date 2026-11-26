@@ -1,0 +1,146 @@
+{
+  "tables": [
+    {
+      "table": "workspaces",
+      "state": "EXISTE",
+      "detail": "RLS bloquea (correcto)"
+    },
+    {
+      "table": "workspace_members",
+      "state": "EXISTE",
+      "detail": "RLS bloquea (correcto)"
+    },
+    {
+      "table": "workspace_invitations",
+      "state": "EXISTE",
+      "detail": "RLS bloquea (correcto)"
+    },
+    {
+      "table": "contacts",
+      "state": "EXISTE",
+      "detail": "RLS bloquea (correcto)"
+    },
+    {
+      "table": "opportunities",
+      "state": "EXISTE",
+      "detail": "RLS bloquea (correcto)"
+    },
+    {
+      "table": "activities",
+      "state": "EXISTE",
+      "detail": "RLS bloquea (correcto)"
+    },
+    {
+      "table": "tasks",
+      "state": "EXISTE",
+      "detail": "RLS bloquea (correcto)"
+    },
+    {
+      "table": "calendar_events",
+      "state": "EXISTE",
+      "detail": "RLS bloquea (correcto)"
+    },
+    {
+      "table": "nba_recommendation_events",
+      "state": "EXISTE",
+      "detail": "RLS bloquea (correcto)"
+    },
+    {
+      "table": "vertical_configs",
+      "state": "AUSENTE",
+      "detail": "no esta en la cache del esquema"
+    },
+    {
+      "table": "pipeline_stages",
+      "state": "AUSENTE",
+      "detail": "no esta en la cache del esquema"
+    },
+    {
+      "table": "leads",
+      "state": "AUSENTE",
+      "detail": "no esta en la cache del esquema"
+    },
+    {
+      "table": "lead_stage_history",
+      "state": "AUSENTE",
+      "detail": "no esta en la cache del esquema"
+    },
+    {
+      "table": "partners",
+      "state": "AUSENTE",
+      "detail": "no esta en la cache del esquema"
+    },
+    {
+      "table": "partners_relationships",
+      "state": "AUSENTE",
+      "detail": "no esta en la cache del esquema"
+    },
+    {
+      "table": "teams",
+      "state": "AUSENTE",
+      "detail": "no esta en la cache del esquema"
+    },
+    {
+      "table": "customers",
+      "state": "AUSENTE",
+      "detail": "no esta en la cache del esquema"
+    },
+    {
+      "table": "contracts",
+      "state": "AUSENTE",
+      "detail": "no esta en la cache del esquema"
+    },
+    {
+      "table": "products",
+      "state": "AUSENTE",
+      "detail": "no esta en la cache del esquema"
+    },
+    {
+      "table": "sales",
+      "state": "AUSENTE",
+      "detail": "no esta en la cache del esquema"
+    },
+    {
+      "table": "audit_logs",
+      "state": "AUSENTE",
+      "detail": "no esta en la cache del esquema"
+    },
+    {
+      "table": "suppression_records",
+      "state": "AUSENTE",
+      "detail": "no esta en la cache del esquema"
+    }
+  ],
+  "functions": [
+    {
+      "name": "reset_workspace_data",
+      "exists": false,
+      "status": 404
+    },
+    {
+      "name": "create_workspace_for_current_user",
+      "exists": false,
+      "status": 404
+    },
+    {
+      "name": "delete_contact_preserving_history",
+      "exists": false,
+      "status": 404
+    },
+    {
+      "name": "accept_workspace_invitation",
+      "exists": false,
+      "status": 404
+    },
+    {
+      "name": "add_workspace_member",
+      "exists": false,
+      "status": 404
+    },
+    {
+      "name": "transition_nba_recommendation_event",
+      "exists": false,
+      "status": 404
+    }
+  ]
+}
