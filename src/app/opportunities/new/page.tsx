@@ -26,7 +26,7 @@ export default async function NewOpportunityPage({
 }) {
   const params = await searchParams;
   const { supabase, workspaceId } = await getWorkspaceContext();
-  const db = supabase as any;
+  const db = supabase;
 
   const { data: contacts } = await db
     .from("contacts")
@@ -138,7 +138,7 @@ export default async function NewOpportunityPage({
                 defaultValue=""
               >
                 <option value="">Sin contacto vinculado</option>
-                {(contacts ?? []).map((contact: any) => (
+                {(contacts ?? []).map((contact) => (
                   <option key={contact.id} value={contact.id}>
                     {[contact.first_name, contact.last_name]
                       .filter(Boolean)

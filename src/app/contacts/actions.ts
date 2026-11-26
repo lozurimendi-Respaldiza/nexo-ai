@@ -45,6 +45,7 @@ export async function createContactAction(formData: FormData) {
     ...parsed.values,
     workspace_id: workspaceId,
     created_by: user.id,
+    owner_user_id: user.id,
   });
 
   if (error) redirect("/contacts/new?error=save");
@@ -126,6 +127,7 @@ export async function createContactActivityAction(contactId: string, formData: F
     workspace_id: workspaceId,
     contact_id: contactId,
     created_by: user.id,
+    owner_user_id: user.id,
     type,
     subject,
     body,

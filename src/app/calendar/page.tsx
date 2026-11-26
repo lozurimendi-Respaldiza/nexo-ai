@@ -24,7 +24,7 @@ export default async function CalendarPage({
     role,
   } = await getWorkspaceContext();
 
-  const db = supabase as any;
+  const db = supabase;
 
   const [
     eventsResult,

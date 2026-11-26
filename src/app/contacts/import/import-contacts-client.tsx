@@ -2,6 +2,7 @@
 "use client";
 
 import { useMemo, useState, useTransition } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { importContactsAction } from "./import-actions";
 
@@ -417,12 +418,12 @@ export function ImportContactsClient() {
                 : `Importar ${validPreviewCount} contactos válidos`}
             </button>
 
-            <a
+            <Link
               href="/contacts"
               className="nexo-field rounded-lg px-5 py-3 text-sm transition-colors"
             >
               Cancelar
-            </a>
+            </Link>
           </div>
         </>
       )}
@@ -464,7 +465,7 @@ export function ImportContactsClient() {
                 <ResultMetric label="Filas totales" value={result.total} />
               </div>
 
-              <a
+              <Link
                 href="/contacts"
                 className="mt-4 inline-flex rounded-lg px-4 py-2.5 text-sm font-semibold"
                 style={{
@@ -473,7 +474,7 @@ export function ImportContactsClient() {
                 }}
               >
                 Ir a contactos
-              </a>
+              </Link>
             </>
           ) : (
             <p className="text-sm">{result.error}</p>

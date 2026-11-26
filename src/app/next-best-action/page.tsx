@@ -72,7 +72,7 @@ export default async function NextBestActionPage() {
   ]);
 
   const todayKey = now.toISOString().slice(0, 10);
-  const { data: todaysEvents, error: eventsError } = await (supabase as any)
+  const { data: todaysEvents, error: eventsError } = await supabase
     .from("nba_recommendation_events")
     .select("id,recommendation_key,status")
     .eq("workspace_id", workspaceId)
@@ -80,7 +80,7 @@ export default async function NextBestActionPage() {
 
   const hasError = opportunitiesError || tasksError || activitiesError || contactsError || eventsError;
   const eventByKey = new Map<string, { id: string; status: string }>(
-    (todaysEvents ?? []).map((event: any): [string, { id: string; status: string }] => [
+    (todaysEvents ?? []).map((event): [string, { id: string; status: string }] => [
       event.recommendation_key,
       { id: event.id, status: event.status },
     ])

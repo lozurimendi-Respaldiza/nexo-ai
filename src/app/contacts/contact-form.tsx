@@ -1,4 +1,5 @@
 
+import Link from "next/link";
 import type { Tables } from "@/lib/supabase/database.types";
 
 type ContactValues = Partial<Tables<"contacts">>;
@@ -125,7 +126,7 @@ export function ContactForm({
           {submitLabel}
         </button>
 
-        <a
+        <Link
           className="rounded-lg border px-5 py-2.5 text-sm transition-colors"
           style={{
             backgroundColor: "var(--surface)",
@@ -135,7 +136,7 @@ export function ContactForm({
           href="/contacts"
         >
           Cancelar
-        </a>
+        </Link>
       </div>
     </form>
   );

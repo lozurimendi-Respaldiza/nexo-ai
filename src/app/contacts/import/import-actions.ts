@@ -3,7 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { getWorkspaceContext } from "@/lib/workspace-context";
 
-const CONTACT_STATUSES = ["new", "contacted", "qualified", "inactive"] as const;
+type ContactStatus = "new" | "contacted" | "qualified" | "inactive";
+
 const MAX_ROWS = 500;
 
 type ImportRow = {
@@ -24,7 +25,7 @@ type CleanContact = {
   phone: string | null;
   company: string | null;
   source: string | null;
-  status: (typeof CONTACT_STATUSES)[number];
+  status: ContactStatus;
   notes: string | null;
 };
 
@@ -58,7 +59,7 @@ export async function importContactsAction(input: unknown) {
     const source = cleanText(item.source, 100) || null;
     const notes = cleanText(item.notes, 5000) || null;
     const statusValue = cleanText(item.status, 30).toLowerCase();
-    const statusAliases: Record<string, (typeof CONTACT_STATUSES)[number]> = {
+    const statusAliases: Record<string, ContactStatus> = {
       nuevo: "new",
       new: "new",
       contactado: "contacted",
@@ -161,6 +162,7 @@ export async function importContactsAction(input: unknown) {
         ...row,
         workspace_id: workspaceId,
         created_by: user.id,
+        owner_user_id: user.id,
       }))
     );
 

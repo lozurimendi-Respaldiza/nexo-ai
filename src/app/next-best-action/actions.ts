@@ -2,7 +2,9 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { getWorkspaceContext } from "@/lib/workspace-context";
+import type { Database } from "@/lib/supabase/database.types";
 
 function read(formData: FormData, key: string, max = 500) {
   const value = formData.get(key);
@@ -21,7 +23,7 @@ const terminalStages = new Set(["won", "lost"]);
 const completedTaskStatuses = new Set(["done", "completed", "cancelled", "canceled", "closed"]);
 
 async function buildTrustedRecommendation(
-  supabase: any,
+  supabase: SupabaseClient<Database>,
   workspaceId: string,
   kind: "task" | "opportunity",
   targetId: string,
@@ -74,13 +76,8 @@ async function buildTrustedRecommendation(
       }
     }
 
-    let opportunityId: string | null = null;
-    if (task.opportunity_id) {
-      const { data: opportunity } = await supabase.from("opportunities")
-        .select("id").eq("id", task.opportunity_id).eq("workspace_id", workspaceId).maybeSingle();
-      opportunityId = opportunity?.id ?? null;
-    }
-
+    // La recomendación de tipo "task" solo puede apuntar a la tarea:
+    // nba_recommendation_events_target_check exige opportunity_id = null.
     return {
       recommendation_key: `task:${task.id}`,
       opportunity_id: null,
@@ -115,8 +112,8 @@ async function buildTrustedRecommendation(
     .limit(250);
   if (activeError) return null;
 
-  const active = (activeOpportunities ?? []).filter((item: any) => !terminalStages.has(item.stage));
-  const expectedValues = active.flatMap((item: any) => {
+  const active = (activeOpportunities ?? []).filter((item) => !terminalStages.has(item.stage));
+  const expectedValues = active.flatMap((item) => {
     if (item.value == null || item.probability == null) return [];
     const value = Number(item.value);
     const probability = Number(item.probability);
@@ -141,7 +138,7 @@ async function buildTrustedRecommendation(
     }
   }
   if (!lastActivity && opportunity.contact_id) {
-    lastActivity = (activities ?? []).find((item: any) => item.contact_id === opportunity.contact_id)?.occurred_at;
+    lastActivity = (activities ?? []).find((item) => item.contact_id === opportunity.contact_id)?.occurred_at;
   }
 
   let contactName: string | undefined;
@@ -155,7 +152,8 @@ async function buildTrustedRecommendation(
   }
 
   const lastTouchDays = lastActivity ? Math.max(0, daysBetween(lastActivity, now)) : null;
-  const nextAt = opportunity.next_action_at ? new Date(opportunity.next_action_at) : null;
+  const nextActionAt = opportunity.next_action_at;
+  const nextAt = nextActionAt ? new Date(nextActionAt) : null;
   const nextOverdue = !!nextAt && nextAt.getTime() < now.getTime();
   const daysUntilNext = nextAt && !nextOverdue
     ? Math.max(0, Math.ceil((nextAt.getTime() - now.getTime()) / 86_400_000))
@@ -164,8 +162,8 @@ async function buildTrustedRecommendation(
 
   let urgencyPoints = 0;
   let urgencyLabel = "Próxima acción programada a más de 3 días";
-  if (nextOverdue) {
-    const lateDays = Math.max(1, daysBetween(opportunity.next_action_at, now));
+  if (nextOverdue && nextActionAt) {
+    const lateDays = Math.max(1, daysBetween(nextActionAt, now));
     urgencyPoints = Math.min(40, 30 + lateDays * 2);
     urgencyLabel = `Acción vencida (${lateDays} días)`;
   } else if (nextSoon) {
@@ -264,18 +262,19 @@ export async function registerRecommendationAction(formData: FormData) {
   }
 
   const trusted = await buildTrustedRecommendation(
-    supabase as any,
+    supabase,
     workspaceId,
     kind as "task" | "opportunity",
     targetId,
   );
   if (!trusted) redirect("/next-best-action?trackingError=noteligible");
 
-  const { error } = await (supabase as any).from("nba_recommendation_events")
+  const { error } = await supabase.from("nba_recommendation_events")
     .upsert({
       workspace_id: workspaceId,
       ...trusted,
       recommended_by: user.id,
+      owner_user_id: user.id,
     }, {
       onConflict: "workspace_id,recommendation_key,recommendation_date",
       ignoreDuplicates: true,
@@ -291,7 +290,7 @@ export async function executeRecommendationAction(formData: FormData) {
   const eventId = read(formData, "event_id", 64);
   if (!isUuid(eventId)) redirect("/next-best-action?trackingError=validation");
 
-  const { error } = await (supabase as any).rpc("transition_nba_recommendation_event", {
+  const { error } = await supabase.rpc("transition_nba_recommendation_event", {
     p_event_id: eventId,
     p_new_status: "executed",
   });
@@ -310,7 +309,7 @@ export async function dismissRecommendationAction(formData: FormData) {
   const eventId = read(formData, "event_id", 64);
   if (!isUuid(eventId)) redirect("/next-best-action?trackingError=validation");
 
-  const { error } = await (supabase as any).rpc("transition_nba_recommendation_event", {
+  const { error } = await supabase.rpc("transition_nba_recommendation_event", {
     p_event_id: eventId,
     p_new_status: "dismissed",
   });

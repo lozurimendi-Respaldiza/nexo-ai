@@ -3,13 +3,15 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { getWorkspaceContext } from "@/lib/workspace-context";
+import type { Database } from "@/lib/supabase/database.types";
 
 async function getContext() {
   const context = await getWorkspaceContext();
 
   return {
-    db: context.supabase as any,
+    db: context.supabase,
     user: context.user,
     workspaceId: context.workspaceId,
   };
@@ -29,9 +31,7 @@ function parseDate(value: string): string | null {
   return date.toISOString();
 }
 
-function validRange(start: string | null, end: string | null) {
-  if (!start || !end) return false;
-
+function validRange(start: string, end: string) {
   const startTime = new Date(start).getTime();
   const endTime = new Date(end).getTime();
 
@@ -44,7 +44,7 @@ function validRange(start: string | null, end: string | null) {
 }
 
 async function validateLinks(
-  db: any,
+  db: SupabaseClient<Database>,
   workspaceId: string,
   contactId: string | null,
   opportunityId: string | null
@@ -86,6 +86,8 @@ export async function createCalendarEventAction(formData: FormData) {
 
   if (
     title.length < 2 ||
+    !startsAt ||
+    !endsAt ||
     !validRange(startsAt, endsAt) ||
     !(await validateLinks(db, workspaceId, contactId, opportunityId))
   ) {
@@ -97,6 +99,7 @@ export async function createCalendarEventAction(formData: FormData) {
     .insert({
       workspace_id: workspaceId,
       created_by: user.id,
+      owner_user_id: user.id,
       title,
       description,
       starts_at: startsAt,
@@ -129,6 +132,8 @@ export async function updateCalendarEventAction(formData: FormData) {
   if (
     !id ||
     title.length < 2 ||
+    !startsAt ||
+    !endsAt ||
     !validRange(startsAt, endsAt) ||
     !(await validateLinks(db, workspaceId, contactId, opportunityId))
   ) {

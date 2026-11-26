@@ -2,6 +2,7 @@ import { AppNavigation } from "@/components/app-navigation";
 import { LocalDateTime } from "@/components/local-date-time";
 import Link from "next/link";
 import { getWorkspaceContext } from "@/lib/workspace-context";
+import { serverSinceIso } from "@/lib/server-time";
 
 export const dynamic = "force-dynamic";
 
@@ -68,9 +69,8 @@ export default async function NbaAnalyticsPage({ searchParams }: { searchParams:
   const requestedDays = Number(params.days);
   const days = [7, 30, 90].includes(requestedDays) ? requestedDays : 90;
   const { supabase, workspaceId, role } = await getWorkspaceContext();
-  const db = supabase as any;
-  const sinceDate = new Date(Date.now() - days * 86_400_000);
-  const since = sinceDate.toISOString();
+  const db = supabase;
+  const since = serverSinceIso(days);
 
   const { data: rawEvents, error } = await db.from("nba_recommendation_events")
     .select("id,kind,title_snapshot,score,status,recommended_at:created_at,acted_at,opportunity_id,task_id")

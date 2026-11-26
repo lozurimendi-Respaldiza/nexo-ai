@@ -9,7 +9,7 @@ const STAGES = ["new", "contacted", "qualified", "proposal", "negotiation", "won
 async function getContext() {
   const context = await getWorkspaceContext();
   return {
-    db: context.supabase as any,
+    db: context.supabase,
     user: context.user,
     workspaceId: context.workspaceId,
     role: context.role,
@@ -43,6 +43,7 @@ export async function createOpportunityAction(formData: FormData) {
     workspace_id: workspaceId,
     created_by: user.id,
     owner_id: user.id,
+    owner_user_id: user.id,
     contact_id: contactId,
     title,
     value,
@@ -94,6 +95,7 @@ export async function updateOpportunityAction(formData: FormData) {
       opportunity_id: id,
       contact_id: contactId,
       created_by: user.id,
+      owner_user_id: user.id,
       type: "status_change",
       subject: `Etapa comercial: ${previous.stage} → ${stage}`,
       body: `La oportunidad «${title}» cambió de etapa de ${previous.stage} a ${stage}.`,

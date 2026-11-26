@@ -1,0 +1,912 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>NEXUS NETWORK CRM — FASE 0 · Diagnóstico técnico</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display&family=Outfit:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+<style>
+  :root{
+    --bg:#f7f5f0; --card:#ffffff; --line:#e9e3d6; --line-soft:#f0ebe0;
+    --ink:#14171e; --ink-2:#3a4256; --muted:#7c7a72;
+    --primary:#2f6f5e; --primary-soft:rgba(47,111,94,.09);
+    --amber:#c97b3f; --amber-soft:rgba(201,123,63,.10);
+    --red:#b06367; --red-soft:rgba(176,99,103,.10);
+    --mono:'JetBrains Mono',ui-monospace,Consolas,monospace;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{
+    margin:0; background:var(--bg); color:var(--ink);
+    font-family:'Outfit','Segoe UI',sans-serif; font-size:15.5px; line-height:1.62;
+    -webkit-font-smoothing:antialiased;
+  }
+  body::before{
+    content:""; position:fixed; inset:0; pointer-events:none; z-index:0;
+    background:
+      radial-gradient(760px 420px at 12% -6%, rgba(47,111,94,.06), transparent 60%),
+      radial-gradient(660px 380px at 92% 4%, rgba(201,123,63,.05), transparent 60%);
+  }
+  .wrap{position:relative; z-index:1; max-width:1080px; margin:0 auto; padding:0 28px 96px}
+  .serif{font-family:'DM Serif Display',Georgia,serif; font-weight:400; letter-spacing:-.01em}
+
+  /* ---------- nav ---------- */
+  nav{position:sticky; top:0; z-index:20; backdrop-filter:blur(10px);
+    background:rgba(247,245,240,.86); border-bottom:1px solid var(--line);}
+  nav .inner{max-width:1080px; margin:0 auto; padding:11px 28px; display:flex; gap:20px;
+    align-items:center; overflow-x:auto; scrollbar-width:none}
+  nav .inner::-webkit-scrollbar{display:none}
+  nav .brand{font-weight:600; letter-spacing:.02em; font-size:13px; white-space:nowrap;
+    color:var(--ink); display:flex; align-items:center; gap:8px}
+  nav a{color:var(--muted); text-decoration:none; font-size:12.5px; white-space:nowrap;
+    padding:3px 0; border-bottom:1px solid transparent; transition:.18s}
+  nav a:hover{color:var(--primary); border-color:var(--primary)}
+
+  /* ---------- hero ---------- */
+  header{padding:64px 0 40px}
+  .eyebrow{font-size:11.5px; letter-spacing:.16em; text-transform:uppercase; color:var(--primary);
+    font-weight:600; display:flex; align-items:center; gap:9px}
+  h1{font-family:'DM Serif Display',Georgia,serif; font-weight:400; font-size:clamp(34px,5.2vw,54px);
+    line-height:1.07; margin:18px 0 0; letter-spacing:-.015em; max-width:16ch}
+  .lede{font-size:18.5px; color:var(--ink-2); max-width:70ch; margin:22px 0 0; line-height:1.6}
+  .verdict{margin-top:32px; background:var(--card); border:1px solid var(--line);
+    border-radius:16px; padding:24px 26px; box-shadow:0 4px 16px -2px rgba(0,0,0,.05)}
+  .verdict .vh{display:flex; align-items:center; gap:10px; font-weight:600; font-size:15px; margin-bottom:10px}
+  .verdict p{margin:0; color:var(--ink-2); max-width:78ch}
+  .kpis{display:grid; grid-template-columns:repeat(4,1fr); gap:14px; margin-top:28px}
+  .kpi{background:var(--card); border:1px solid var(--line); border-radius:14px; padding:16px 18px}
+  .kpi .n{font-family:'DM Serif Display',serif; font-size:30px; line-height:1; color:var(--primary)}
+  .kpi .n.amber{color:var(--amber)} .kpi .n.red{color:var(--red)}
+  .kpi .l{font-size:12.5px; color:var(--muted); margin-top:7px; line-height:1.4}
+
+  /* ---------- sections ---------- */
+  section{padding-top:64px}
+  h2{font-family:'DM Serif Display',serif; font-weight:400; font-size:clamp(26px,3.4vw,34px);
+    margin:0 0 6px; letter-spacing:-.01em}
+  .sh{font-family:'DM Serif Display',serif; font-weight:400; font-size:clamp(26px,3.4vw,34px);
+    margin:0 0 14px; letter-spacing:-.01em}
+  .sh .num{color:var(--primary); font-size:.55em; vertical-align:.28em; margin-right:12px;
+    font-family:'Outfit',sans-serif; font-weight:600}
+  .sub{color:var(--muted); max-width:76ch; margin:0 0 26px}
+  h3{font-size:15.5px; font-weight:600; margin:0 0 10px; display:flex; align-items:center; gap:8px}
+  h3 svg{color:var(--primary); flex:none}
+
+  .card{background:var(--card); border:1px solid var(--line); border-radius:16px; padding:24px;
+    box-shadow:0 2px 8px rgba(0,0,0,.04)}
+  .grid2{display:grid; grid-template-columns:1fr 1fr; gap:18px}
+  .grid3{display:grid; grid-template-columns:repeat(3,1fr); gap:16px}
+
+  /* ---------- pills / tables ---------- */
+  .pill{display:inline-flex; align-items:center; gap:6px; font-size:11.5px; font-weight:600;
+    padding:3px 10px; border-radius:999px; letter-spacing:.02em; white-space:nowrap}
+  .pill.ok{background:var(--primary-soft); color:var(--primary)}
+  .pill.warn{background:var(--amber-soft); color:#9c5f2c}
+  .pill.bad{background:var(--red-soft); color:#9c4b4f}
+  .pill.neutral{background:#f1eee7; color:var(--muted)}
+  table{width:100%; border-collapse:collapse; font-size:14px}
+  thead th{text-align:left; font-size:11.5px; letter-spacing:.09em; text-transform:uppercase;
+    color:var(--muted); font-weight:600; padding:0 12px 10px 0; border-bottom:1px solid var(--line)}
+  tbody td{padding:11px 12px 11px 0; border-bottom:1px solid var(--line-soft); vertical-align:top}
+  tbody tr:last-child td{border-bottom:none}
+  td code, .mono{font-family:var(--mono); font-size:12.5px}
+  .muted{color:var(--muted)}
+
+  /* ---------- bench ---------- */
+  .bench{display:grid; grid-template-columns:190px 1fr 82px; gap:14px; align-items:center; padding:7px 0}
+  .bench-label{font-size:13.5px; color:var(--ink-2)}
+  .bench-track{height:14px; background:var(--line-soft); border-radius:6px; overflow:hidden}
+  .bench-fill{height:100%; background:var(--primary); border-radius:6px}
+  .bench-fill.amber{background:var(--amber)} .bench-fill.red{background:var(--red)}
+  .bench-val{font-family:var(--mono); font-size:12.5px; text-align:right; color:var(--ink-2)}
+
+  /* ---------- callouts ---------- */
+  .call{border:1px solid var(--line); border-radius:14px; padding:18px 20px; background:var(--card)}
+  .call.p0{border-left:3px solid var(--red)} .call.p1{border-left:3px solid var(--amber)}
+  .call.note{border-left:3px solid var(--primary)}
+  .call .ct{font-size:12px; font-weight:600; letter-spacing:.1em; text-transform:uppercase; margin-bottom:7px}
+  .call.p0 .ct{color:var(--red)} .call.p1 .ct{color:var(--amber)} .call.note .ct{color:var(--primary)}
+  .call p{margin:0 0 8px; color:var(--ink-2); font-size:14.5px}
+  .call p:last-child{margin-bottom:0}
+
+  pre{background:#1b1e26; color:#e6e3dc; border-radius:12px; padding:16px 18px; overflow-x:auto;
+    font-family:var(--mono); font-size:12.5px; line-height:1.65; margin:0}
+  pre .c{color:#7f8794} pre .k{color:#8fd0b6} pre .s{color:#e3c08a}
+
+  /* ---------- tree ---------- */
+  .tree{font-family:var(--mono); font-size:12.5px; line-height:1.95; background:var(--card);
+    border:1px solid var(--line); border-radius:14px; padding:18px 20px; overflow-x:auto; color:var(--ink-2)}
+  .tree .dir{color:var(--primary); font-weight:500} .tree .new{color:var(--red)}
+  .tree .f{color:var(--ink)}
+
+  /* ---------- timeline ---------- */
+  ol.timeline{list-style:none; padding:0; margin:0; position:relative}
+  ol.timeline::before{content:""; position:absolute; left:9px; top:8px; bottom:8px; width:2px;
+    background:var(--primary); opacity:.28}
+  ol.timeline li{position:relative; padding:0 0 22px 34px}
+  ol.timeline li::before{content:""; position:absolute; left:3px; top:6px; width:14px; height:14px;
+    border-radius:50%; background:var(--bg); border:2px solid var(--primary)}
+  ol.timeline li.cur::before{background:var(--primary); box-shadow:0 0 0 5px var(--primary-soft)}
+  .tl-t{font-weight:600; font-size:15px; display:flex; align-items:center; gap:9px; flex-wrap:wrap}
+  .tl-d{color:var(--ink-2); font-size:14.5px; margin-top:5px; max-width:78ch}
+
+  /* ---------- questions ---------- */
+  .q{border:1px solid var(--line); background:var(--card); border-radius:14px; padding:20px 22px}
+  .q .qn{font-family:'DM Serif Display',serif; font-size:19px; color:var(--primary); margin-bottom:8px}
+  .q p{color:var(--ink-2); font-size:14.5px; margin:0 0 10px}
+  .opts{display:flex; flex-direction:column; gap:7px; margin-top:12px}
+  .opt{border:1px dashed var(--line); border-radius:9px; padding:9px 13px; font-size:13.8px; color:var(--ink-2)}
+  .opt b{color:var(--ink); font-weight:600}
+
+  .tag{display:inline-block; font-family:var(--mono); font-size:11px; padding:2px 7px; border-radius:5px;
+    background:#f1eee7; color:var(--muted); margin-right:5px}
+  .tag.p0{background:var(--red-soft); color:#9c4b4f}
+  .tag.p1{background:var(--amber-soft); color:#9c5f2c}
+  .tag.ok{background:var(--primary-soft); color:var(--primary)}
+
+  footer{margin-top:72px; padding-top:26px; border-top:1px solid var(--line);
+    display:flex; justify-content:space-between; flex-wrap:wrap; gap:14px;
+    font-size:12.5px; color:var(--muted)}
+
+  @media (max-width:860px){
+    .kpis{grid-template-columns:repeat(2,1fr)}
+    .grid2,.grid3{grid-template-columns:1fr}
+    .bench{grid-template-columns:120px 1fr 64px; gap:10px}
+    header{padding:44px 0 28px}
+    section{padding-top:48px}
+  }
+</style>
+</head>
+<body>
+
+<nav><div class="inner">
+  <span class="brand">
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></svg>
+    NEXUS NETWORK CRM
+  </span>
+  <a href="#veredicto">Veredicto</a>
+  <a href="#entorno">Entorno</a>
+  <a href="#verif">Verificación</a>
+  <a href="#hallazgos">Hallazgos</a>
+  <a href="#arquitectura">Arquitectura</a>
+  <a href="#datos">Modelo de datos</a>
+  <a href="#privacidad">Privacidad</a>
+  <a href="#matriz">Matriz MVP</a>
+  <a href="#fases">Fases</a>
+  <a href="#preguntas">Preguntas</a>
+</div></nav>
+
+<div class="wrap">
+
+<header>
+  <div class="eyebrow">
+    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v4l2.5 2.5"/></svg>
+    Fase 0 · Descubrimiento y diagnóstico · 26 nov 2026
+  </div>
+  <h1>No arrancamos de cero. Arrancamos sobre un CRM real que ya existe.</h1>
+  <p class="lede">
+    Inspección completa del entorno antes de escribir una sola línea de código. Se han revisado tres
+    repositorios candidatos, el stack instalado, la configuración de Supabase, las migraciones
+    versionadas, las políticas RLS, el despliegue y el estado de las verificaciones. Este documento
+    contiene el diagnóstico, la arquitectura propuesta, el modelo de datos y las cuatro preguntas
+    que no pueden resolverse por inspección.
+  </p>
+
+  <div class="verdict" id="veredicto">
+    <div class="vh">
+      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="var(--primary)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+      Veredicto
+    </div>
+    <p>
+      La base de trabajo es <b>nexo-ai-starter</b> (<span class="mono">github.com/lozurimendi-Respaldiza/nexo-ai.git</span>):
+      Next.js 16 + Supabase con esquema multiempresa, RLS, migraciones versionadas y git remoto.
+      Su aislamiento por <b>organización</b> es sólido y reutilizable, pero su aislamiento por
+      <b>cartera comercial</b> <b>no existe</b>: hoy cualquier miembro autenticado lee y escribe
+      todos los contactos, oportunidades, tareas y actividades del espacio de trabajo. Ese es el
+      hueco crítico que bloquea el requisito de privacidad de carteras y hay que resolverlo en el
+      modelo de datos, no en la interfaz.
+    </p>
+  </div>
+
+  <div class="kpis">
+    <div class="kpi"><div class="n">8</div><div class="l">migraciones SQL versionadas<br/>revisadas una a una</div></div>
+    <div class="kpi"><div class="n red">3</div><div class="l">bloqueos P0 abiertos<br/>antes de escribir código</div></div>
+    <div class="kpi"><div class="n amber">37</div><div class="l">errores de lint<br/>y 0 tests existentes</div></div>
+    <div class="kpi"><div class="n">18</div><div class="l">tablas del modelo<br/>propuesto</div></div>
+  </div>
+</header>
+
+<!-- ============================ ENTORNO ============================ -->
+<section id="entorno">
+  <h2 class="sh"><span class="num">01</span>Qué hay realmente en el entorno</h2>
+  <p class="sub">Se localizaron tres bases de código candidatas. El criterio de selección fue cuál es un CRM
+    funcional con persistencia, esquema versionado y control de acceso, no cuál se parece más al objetivo.</p>
+
+  <div class="card">
+    <table>
+      <thead><tr><th style="width:23%">Repositorio</th><th style="width:13%">Naturaleza</th><th style="width:22%">Estado verificado</th><th>Veredicto</th></tr></thead>
+      <tbody>
+        <tr>
+          <td><b>nexo-ai-starter</b><br/><span class="mono muted" style="font-size:11.5px">PROYECTOS_IA\</span></td>
+          <td>Next.js 16 · Supabase<br/>CRM multiempresa</td>
+          <td><span class="pill ok">11 commits</span> <span class="pill ok">remote GitHub</span> <span class="pill ok">Supabase enlazado</span></td>
+          <td><b>Base del proyecto.</b> Único candidato con esquema, RLS, migraciones, Next.js y base de datos viva. Continuar aquí; no crear otro proyecto.</td>
+        </tr>
+        <tr>
+          <td><b>RedUp_App</b><br/><span class="mono muted" style="font-size:11.5px">PROYECTOS_IA\</span></td>
+          <td>Prototipo MLM<br/>HTML/JS + Apps Script</td>
+          <td><span class="pill warn">git sin commits</span> <span class="pill neutral">sin backend</span></td>
+          <td><b>Referencia de dominio</b> para la vertical de redes: define el ciclo de vida de socios, la temperatura del lead, la baja de socios y el flujo de transformación a socio. Se extrae el vocabulario, no el esquema.</td>
+        </tr>
+        <tr>
+          <td><b>Proyectos__ia_miniMax</b><br/><span class="mono muted" style="font-size:11.5px">workspace activo</span></td>
+          <td>3 herramientas<br/>HTML estáticas</td>
+          <td><span class="pill ok">sin cambios</span></td>
+          <td>Sin relación con el CRM (plan de negocio, calculadora, hoja de ruta). <b>No se toca.</b> Solo será la ubicación de los entregables de documentación.</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="grid3" style="margin-top:18px">
+    <div class="card">
+      <h3><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="7" rx="1.5"/><rect x="3" y="13" width="18" height="7" rx="1.5"/><path d="M7 7.5h.01M7 16.5h.01"/></svg>Stack instalado y verificado</h3>
+      <table>
+        <tbody>
+          <tr><td class="muted">Next.js</td><td class="mono" style="text-align:right">16.4.5</td></tr>
+          <tr><td class="muted">React</td><td class="mono" style="text-align:right">19.3.1</td></tr>
+          <tr><td class="muted">TypeScript</td><td class="mono" style="text-align:right">6.0.3</td></tr>
+          <tr><td class="muted">Tailwind CSS</td><td class="mono" style="text-align:right">4.3.5</td></tr>
+          <tr><td class="muted">@supabase/ssr</td><td class="mono" style="text-align:right">0.12.7</td></tr>
+          <tr><td class="muted">PostgreSQL (gestionado)</td><td class="mono" style="text-align:right">17.11</td></tr>
+          <tr><td class="muted">Región</td><td class="mono" style="text-align:right">eu-central-1</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="card">
+      <h3><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v20M2 12h20"/></svg>Herramientas que faltan</h3>
+      <p class="muted" style="font-size:13.8px; margin:0 0 12px">No instaladas en la máquina. Ninguna se instalará sin tu autorización expresa.</p>
+      <table>
+        <tbody>
+          <tr><td class="muted">Supabase CLI</td><td><span class="pill bad">ausente</span></td></tr>
+          <tr><td class="muted">Vercel CLI</td><td><span class="pill bad">ausente</span></td></tr>
+          <tr><td class="muted">psql / Docker</td><td><span class="pill bad">ausente</span></td></tr>
+          <tr><td class="muted">Token de gestión Supabase</td><td><span class="pill bad">ausente</span></td></tr>
+          <tr><td class="muted">Node / npm / git</td><td><span class="pill ok">presentes</span></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="card">
+      <h3><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h18M3 12h18M3 17h10"/></svg>Configuración de Supabase</h3>
+      <table>
+        <tbody>
+          <tr><td class="muted">Proyecto</td><td class="mono" style="text-align:right">tzgg…bpwuk</td></tr>
+          <tr><td class="muted">Enlazado (CLI)</td><td class="mono" style="text-align:right">sí</td></tr>
+          <tr><td class="muted">.env.local</td><td class="mono" style="text-align:right">4 claves</td></tr>
+          <tr><td class="muted">Publishable key</td><td><span class="pill ok">válida</span></td></tr>
+          <tr><td class="muted">Secret key</td><td><span class="pill bad">rechazada</span></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<!-- ============================ VERIFICACIÓN ============================ -->
+<section id="verif">
+  <h2 class="sh"><span class="num">02</span>Verificación ejecutada</h2>
+  <p class="sub">Comandos ejecutados sobre el repositorio base y su base de datos enlazada. Los resultados
+    que aparecen son los reales; nada se da por supuesto ni se da por superado sin ejecutarlo.</p>
+
+  <div class="grid2">
+    <div class="card">
+      <h3><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" x2="20" y1="19" y2="19"/></svg>Estado de la verificación</h3>
+      <div style="margin-top:14px">
+        <div class="bench"><span class="bench-label">npm run typecheck</span><div class="bench-track"><div class="bench-fill" style="width:100%"></div></div><span class="bench-val">OK</span></div>
+        <div class="bench"><span class="bench-label">npm run build</span><div class="bench-track"><div class="bench-fill" style="width:100%"></div></div><span class="bench-val">OK</span></div>
+        <div class="bench"><span class="bench-label">npm run lint</span><div class="bench-track"><div class="bench-fill red" style="width:74%"></div></div><span class="bench-val">37 err</span></div>
+        <div class="bench"><span class="bench-label">Suite de tests</span><div class="bench-track"><div class="bench-fill red" style="width:4%"></div></div><span class="bench-val">0 tests</span></div>
+        <div class="bench"><span class="bench-label">Comprobación DB en vivo</span><div class="bench-track"><div class="bench-fill amber" style="width:35%"></div></div><span class="bench-val">parcial</span></div>
+      </div>
+    </div>
+    <div class="card">
+      <h3><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 8v4l2.5 2.5"/><circle cx="12" cy="12" r="9"/></svg>Detalle de los fallos</h3>
+      <p style="font-size:14px; color:var(--ink-2); margin:0 0 12px"><b>Lint — 37 errores, 2 avisos.</b> Todos de la regla
+        <span class="mono">react-hooks/set-state-in-effect</span> en <span class="mono">theme-provider.tsx</span>,
+        <span class="mono">calendar-client.tsx</span> y el proveedor de tema. No bloquea el build, pero incumple el criterio de entrega.</p>
+      <p style="font-size:14px; color:var(--ink-2); margin:0 0 12px"><b>Tests — inexistentes.</b> No hay script <span class="mono">test</span> en
+        <span class="mono">package.json</span> ni Vitest, Jest o Playwright instalados. El requisito de pruebas críticas (§20) está íntegramente pendiente.</p>
+      <p style="font-size:14px; color:var(--ink-2); margin:0"><b>Base de datos — comprobación parcial.</b> El proyecto responde
+        (<span class="mono">auth/v1/settings</span> → 200) y las tablas denying <span class="mono">anon</span> confirman que RLS está activo.
+        Pero la <b>secret key</b> guardada es rechazada por Supabase, así que no he podido confirmar qué migraciones están realmente aplicadas en el servidor.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ============================ HALLAZGOS ============================ -->
+<section id="hallazgos">
+  <h2 class="sh"><span class="num">03</span>Hallazgos</h2>
+  <p class="sub">Ordenados por severidad. Los tres P0 condicionan la arquitectura de Fase 1 y no admiten
+    un arreglo posterior sin rehacer tablas.</p>
+
+  <div style="display:flex; flex-direction:column; gap:14px">
+    <div class="call p0">
+      <div class="ct">P0 · Seguridad — el RLS actual no aísla carteras</div>
+      <p>Las políticas de <span class="mono">contacts</span>, <span class="mono">opportunities</span>,
+        <span class="mono">activities</span>, <span class="mono">tasks</span> y <span class="mono">calendar_events</span>
+        se resuelven con <span class="mono">private.is_workspace_member(workspace_id)</span>: todo miembro del espacio de trabajo
+        lee, actualiza y borra el contenido completo del espacio. El modelo cumple aislamiento entre
+        <b>organizaciones</b>, pero no entre <b>carteras de socios</b>, que es el requisito crítico del producto.</p>
+      <p>Hoy <span class="mono">opportunities.owner_id</span> existe pero <b>ninguna política lo consulta</b>: es un campo decorativo.
+        Un socio con cuenta vería la cartera de su patrocinador y de todo su árbol.</p>
+    </div>
+
+    <div class="call p0">
+      <div class="ct">P0 · Modelo — no existe el concepto de cartera</div>
+      <p>No hay ningún campo que identifique a quién pertenece un prospecto. <span class="mono">contacts</span>,
+        <span class="mono">activities</span> y <span class="mono">tasks</span> no tienen propietario; tampoco existen
+        <span class="mono">leads</span>, <span class="mono">lead_tags</span>, <span class="mono">lead_stage_history</span>,
+        <span class="mono">partners</span>, <span class="mono">teams</span>, <span class="mono">objections</span>,
+        <span class="mono">commercial_templates</span>, <span class="mono">customers</span>, <span class="mono">contracts</span>,
+        <span class="mono">renewals</span>, <span class="mono">vertical_configs</span>, <span class="mono">audit_logs</span>,
+        <span class="mono">suppression_records</span> ni <span class="mono">profiles</span>.</p>
+      <p>Además, el <span class="mono">CHECK</span> de <span class="mono">opportunities.stage</span> es fijo
+        (<span class="mono">new…lost</span>) y no configurable por vertical, y los roles se limitan a
+        <span class="mono">owner / admin / member</span>: falta <span class="mono">team_leader</span>.</p>
+    </div>
+
+    <div class="call p0">
+      <div class="ct">P0 · Operativa — la secret key es inválida</div>
+      <p>Supabase rechaza la <span class="mono">SUPABASE_SECRET_KEY</span> guardada en <span class="mono">.env.local</span>
+        (<span class="mono">401 Invalid API key</span> en todos los encabezados probados). Solo la publishable key
+        responde, y con ella PostgREST asigna el rol <span class="mono">anon</span>, que RLS bloquea correctamente.</p>
+      <p>Consecuencia práctica: <b>no puedo verificar el estado real del servidor ni aplicar migraciones</b>.
+        No he modificado ninguna credencial, conforme a la regla de control de cambios.</p>
+    </div>
+
+    <div class="call p1">
+      <div class="ct">P1 · Deriva de esquema — SQL fuera del control de versiones</div>
+      <p>Tres scripts que sí afecta al modelo viven en <span class="mono">database/</span> y no en
+        <span class="mono">supabase/migrations/</span>: <span class="mono">workspace_invitations</span> (con sus RLS y sus
+        políticas), <span class="mono">accept-workspace-invitation-atomic.sql</span> y
+        <span class="mono">security-hardening.sql</span>. Se ejecutan «a mano» desde el editor SQL.
+        Ya hay un síntoma: <span class="mono">reset_workspace_data</span> borra de
+        <span class="mono">workspace_invitations</span>, tabla que no crea ninguna migración, así que esa función
+        fallará en tiempo de ejecución si el script no se aplicó.</p>
+    </div>
+
+    <div class="call p1">
+      <div class="ct">P1 · Escalabilidad — «un usuario, un espacio de trabajo»</div>
+      <p>Dos funciones críticas imponen de forma dura la pertenencia única:
+        <span class="mono">add_workspace_member_internal</span> (<span class="mono">already_in_other_workspace</span>) y
+        <span class="mono">accept_workspace_invitation_internal</span>. Es incompatible con el modelo multi-organización
+        de la Fase 5 y habrá que sustituirse por una tabla <span class="mono">memberships</span> con clave primaria
+        compuesta <span class="mono">(workspace_id, user_id)</span> y una pertenencia por defecto.</p>
+    </div>
+
+    <div class="call p1">
+      <div class="ct">P1 · Producto — datos de demostración en el código de producción</div>
+      <p><span class="mono">src/lib/domain.ts</span> exporta <span class="mono">demoOpportunities</span> con empresas ficticias
+        («Empresa Ejemplo», «Comercial Norte»), y el README afirma que el proyecto «no está conectado a Supabase»,
+        cuando ya lo está. Ambas cosas deben desaparecer antes de declarar cualquier módulo terminado.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ============================ ARQUITECTURA ============================ -->
+<section id="arquitectura">
+  <h2 class="sh"><span class="num">04</span>Arquitectura propuesta</h2>
+  <p class="sub">Extensión del repositorio existente. No se crea un proyecto nuevo ni se sobrescribe
+    functionality viva: se añade una capa de dominio comercial sobre el núcleo multiempresa que ya funciona.</p>
+
+  <div class="card">
+    <svg viewBox="0 0 980 470" width="100%" role="img" aria-label="Capas de la arquitectura">
+      <defs>
+        <marker id="ar" markerWidth="9" markerHeight="9" refX="7" refY="4.5" orient="auto">
+          <path d="M0,0 L9,4.5 L0,9 z" fill="#7c7a72"/>
+        </marker>
+      </defs>
+
+      <!-- capa presentacion -->
+      <rect x="18" y="16" width="944" height="86" rx="12" fill="rgba(47,111,94,.07)" stroke="#2f6f5e" stroke-dasharray="4 3"/>
+      <text x="36" y="42" font-family="Outfit" font-size="12.5" font-weight="600" fill="#2f6f5e" letter-spacing="1.2">PRESENTACIÓN</text>
+      <g font-family="Outfit" font-size="12" fill="#14171e">
+        <rect x="36" y="54" width="104" height="32" rx="7" fill="#fff" stroke="#e9e3d6"/><text x="88" y="74" text-anchor="middle">Dashboard</text>
+        <rect x="150" y="54" width="94" height="32" rx="7" fill="#fff" stroke="#e9e3d6"/><text x="197" y="74" text-anchor="middle">Leads</text>
+        <rect x="254" y="54" width="98" height="32" rx="7" fill="#fff" stroke="#e9e3d6"/><text x="303" y="74" text-anchor="middle">Pipeline</text>
+        <rect x="362" y="54" width="100" height="32" rx="7" fill="#fff" stroke="#e9e3d6"/><text x="412" y="74" text-anchor="middle">Agenda</text>
+        <rect x="472" y="54" width="118" height="32" rx="7" fill="#fff" stroke="#e9e3d6"/><text x="531" y="74" text-anchor="middle">Objeciones</text>
+        <rect x="600" y="54" width="112" height="32" rx="7" fill="#fff" stroke="#e9e3d6"/><text x="656" y="74" text-anchor="middle">Guiones</text>
+        <rect x="722" y="54" width="104" height="32" rx="7" fill="#fff" stroke="#e9e3d6"/><text x="774" y="74" text-anchor="middle">Mi Red</text>
+        <rect x="836" y="54" width="108" height="32" rx="7" fill="#fff" stroke="#e9e3d6"/><text x="890" y="74" text-anchor="middle">Carteras</text>
+      </g>
+      <text x="36" y="95" font-family="Outfit" font-size="11.5" fill="#7c7a72">App Router · React 19 · Tailwind 4 · Server Components y Server Actions · tema oscuro</text>
+
+      <line x1="490" y1="104" x2="490" y2="128" stroke="#7c7a72" stroke-width="1.4" marker-end="url(#ar)"/>
+
+      <!-- capa aplicacion -->
+      <rect x="18" y="132" width="944" height="92" rx="12" fill="#fff" stroke="#e9e3d6"/>
+      <text x="36" y="158" font-family="Outfit" font-size="12.5" font-weight="600" fill="#7c7a72" letter-spacing="1.2">APLICACIÓN · SERVIDOR</text>
+      <g font-family="Outfit" font-size="12" fill="#14171e">
+        <rect x="36" y="170" width="132" height="34" rx="7" fill="#f7f5f0" stroke="#e9e3d6"/><text x="102" y="191" text-anchor="middle">Zod · validación</text>
+        <rect x="178" y="170" width="132" height="34" rx="7" fill="#f7f5f0" stroke="#e9e3d6"/><text x="244" y="191" text-anchor="middle">Servicios dominio</text>
+        <rect x="320" y="170" width="132" height="34" rx="7" fill="#f7f5f0" stroke="#e9e3d6"/><text x="386" y="191" text-anchor="middle">KPIs · agregados</text>
+        <rect x="462" y="170" width="132" height="34" rx="7" fill="#f7f5f0" stroke="#e9e3d6"/><text x="528" y="191" text-anchor="middle">NBA (reglas)</text>
+        <rect x="604" y="170" width="132" height="34" rx="7" fill="#f7f5f0" stroke="#e9e3d6"/><text x="670" y="191" text-anchor="middle">Import CSV</text>
+        <rect x="746" y="170" width="198" height="34" rx="7" fill="#f7f5f0" stroke="#e9e3d6"/><text x="845" y="191" text-anchor="middle">Capa IA · aislada y opcional</text>
+      </g>
+      <text x="36" y="216" font-family="Outfit" font-size="11.5" fill="#7c7a72">Capa de IA: solo documentos aprobados por el propietario · sin envío automático · sin datos de producto inventados</text>
+
+      <line x1="490" y1="226" x2="490" y2="250" stroke="#7c7a72" stroke-width="1.4" marker-end="url(#ar)"/>
+
+      <!-- capa datos -->
+      <rect x="18" y="254" width="944" height="122" rx="12" fill="#fff" stroke="#e9e3d6"/>
+      <text x="36" y="280" font-family="Outfit" font-size="12.5" font-weight="600" fill="#7c7a72" letter-spacing="1.2">DATOS · SUPABASE / POSTGRESQL 17</text>
+      <g font-family="Outfit" font-size="12" fill="#14171e">
+        <rect x="36" y="292" width="136" height="34" rx="7" fill="rgba(47,111,94,.08)" stroke="#2f6f5e"/><text x="104" y="313" text-anchor="middle">Tenant · workspace</text>
+        <rect x="182" y="292" width="136" height="34" rx="7" fill="rgba(176,99,103,.09)" stroke="#b06367"/><text x="250" y="313" text-anchor="middle">Cartera · portfolio</text>
+        <rect x="328" y="292" width="136" height="34" rx="7" fill="#f7f5f0" stroke="#e9e3d6"/><text x="396" y="313" text-anchor="middle">Pipeline · etapas</text>
+        <rect x="474" y="292" width="136" height="34" rx="7" fill="#f7f5f0" stroke="#e9e3d6"/><text x="542" y="313" text-anchor="middle">Objeciones</text>
+        <rect x="620" y="292" width="136" height="34" rx="7" fill="#f7f5f0" stroke="#e9e3d6"/><text x="688" y="313" text-anchor="middle">Servicios · contratos</text>
+        <rect x="766" y="292" width="178" height="34" rx="7" fill="#f7f5f0" stroke="#e9e3d6"/><text x="855" y="313" text-anchor="middle">Red · socios · equipos</text>
+        <rect x="36" y="334" width="908" height="30" rx="7" fill="#1b1e26"/>
+        <text x="52" y="353" font-family="JetBrains Mono" font-size="11.5" fill="#8fd0b6">Row Level Security · private.is_workspace_member() · private.can_access_portfolio() · search_path = ''</text>
+      </g>
+
+      <line x1="490" y1="378" x2="490" y2="402" stroke="#7c7a72" stroke-width="1.4" marker-end="url(#ar)"/>
+
+      <!-- capa despliegue -->
+      <rect x="18" y="406" width="944" height="50" rx="12" fill="rgba(201,123,63,.08)" stroke="#c97b3f" stroke-dasharray="4 3"/>
+      <text x="36" y="428" font-family="Outfit" font-size="12.5" font-weight="600" fill="#9c5f2c" letter-spacing="1.2">DESPLIEGUE</text>
+      <text x="36" y="446" font-family="Outfit" font-size="12" fill="#3a4256">Vercel (Next.js) + Supabase gestionado eu-central-1 · secretos solo en servidor · sin proveedor de pagos hasta Fase 5</text>
+    </svg>
+  </div>
+
+  <div class="grid2" style="margin-top:18px">
+    <div class="card">
+      <h3><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>Estructura de carpetas objetivo</h3>
+      <div class="tree" style="margin-top:12px">
+<span class="dir">src/</span>
+  <span class="dir">app/</span>
+    (dashboard) (leads) (pipeline) (agenda)
+    (objeciones) (guiones) (red) (cartera)
+  <span class="dir">components/</span>   <span class="f">ui/ · charts/ · tables/</span>
+  <span class="dir">lib/</span>
+    <span class="f">supabase/</span>  <span class="f">domain/</span>  <span class="f">kpi/</span>
+    <span class="f">ai/</span>  <span class="f">validation/</span>
+  <span class="dir">server/</span>       <span class="f">services/ · repositories/</span>
+<span class="dir">supabase/</span>
+  <span class="dir">migrations/</span>  <span class="f">← todo el SQL, versionado</span>
+  <span class="dir">tests/</span>        <span class="f">rls/ · kpi/ · flows/</span>
+  <span class="f">seed/</span>           <span class="f">← fuera de producción</span>
+<span class="dir">docs/</span>            <span class="f">arquitectura · datos · rls · pruebas</span>
+<span class="new">src/lib/domain/</span> <span class="f">← TODO NUEVO</span>
+      </div>
+    </div>
+    <div class="card">
+      <h3><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/><circle cx="12" cy="12" r="4"/></svg>Dependencias a incorporar</h3>
+      <table style="margin-top:8px">
+        <tbody>
+          <tr><td class="mono">zod</td><td class="muted">Validación en servidor y en bordes</td></tr>
+          <tr><td class="mono">recharts</td><td class="muted">Gráficos de dashboard (React 19)</td></tr>
+          <tr><td class="mono">date-fns</td><td class="muted">Fechas y cohortes temporales</td></tr>
+          <tr><td class="mono">vitest</td><td class="muted">Tests unitarios y de integración</td></tr>
+          <tr><td class="mono">@playwright/test</td><td class="muted">Tests de flujo y de RLS extremo a extremo</td></tr>
+        </tbody>
+      </table>
+      <p class="muted" style="font-size:13px; margin:12px 0 0">Se instalarán en Fase 1, no antes: cada dependencia entra
+        con su uso real, sin relleno de stack.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ============================ MODELO DE DATOS ============================ -->
+<section id="datos">
+  <h2 class="sh"><span class="num">05</span>Modelo de datos</h2>
+  <p class="sub">PostgreSQL normalizado, multiempresa desde el primer día. La regla que estructura todo el
+    esquema es la separación entre <b>organización</b> (workspace), <b>cartera</b> (portfolio) y <b>persona</b>.</p>
+
+  <div class="card">
+    <svg viewBox="0 0 980 520" width="100%" role="img" aria-label="Diagrama de entidades">
+      <defs>
+        <marker id="ar2" markerWidth="8" markerHeight="8" refX="6.5" refY="4" orient="auto">
+          <path d="M0,0 L8,4 L0,8 z" fill="#b9b3a4"/>
+        </marker>
+      </defs>
+      <g font-family="Outfit" font-size="11" fill="#7c7a72" letter-spacing="1">
+        <text x="20" y="26">TENANT</text>
+        <text x="330" y="26">IDENTIDAD</text>
+        <text x="640" y="26">NÚCLEO COMERCIAL</text>
+        <text x="20" y="300">VERTICAL · RED</text>
+        <text x="470" y="300">VERTICAL · SERVICIOS</text>
+      </g>
+      <g stroke="#e9e3d6" stroke-width="1">
+        <line x1="20" y1="34" x2="300" y2="34"/><line x1="330" y1="34" x2="600" y2="34"/>
+        <line x1="640" y1="34" x2="960" y2="34"/><line x1="20" y1="308" x2="430" y2="308"/><line x1="470" y1="308" x2="960" y2="308"/>
+      </g>
+
+      <!-- tenant -->
+      <rect x="20" y="46" width="150" height="86" rx="9" fill="#fff" stroke="#2f6f5e" stroke-width="1.6"/>
+      <text x="32" y="66" font-family="Outfit" font-size="12.5" font-weight="600" fill="#14171e">workspaces</text>
+      <text x="32" y="84" font-family="JetBrains Mono" font-size="10.5" fill="#3a4256">id uuid PK</text>
+      <text x="32" y="99" font-family="JetBrains Mono" font-size="10.5" fill="#3a4256">name · created_by</text>
+      <text x="32" y="114" font-family="JetBrains Mono" font-size="10.5" fill="#3a4256">created_at · updated_at</text>
+
+      <rect x="20" y="150" width="150" height="74" rx="9" fill="#fff" stroke="#2f6f5e" stroke-width="1.6"/>
+      <text x="32" y="170" font-family="Outfit" font-size="12.5" font-weight="600" fill="#14171e">workspace_members</text>
+      <text x="32" y="188" font-family="JetBrains Mono" font-size="10.5" fill="#3a4256">workspace_id FK</text>
+      <text x="32" y="203" font-family="JetBrains Mono" font-size="10.5" fill="#3a4256">user_id FK · role</text>
+      <text x="32" y="216" font-family="JetBrains Mono" font-size="10.5" fill="#b06367">PK compuesta (Fase 5)</text>
+
+      <rect x="20" y="242" width="150" height="66" rx="9" fill="#fff" stroke="#2f6f5e" stroke-width="1.6"/>
+      <text x="32" y="262" font-family="Outfit" font-size="12.5" font-weight="600" fill="#14171e">vertical_configs</text>
+      <text x="32" y="280" font-family="JetBrains Mono" font-size="10.5" fill="#3a4256">workspace_id FK</text>
+      <text x="32" y="295" font-family="JetBrains Mono" font-size="10.5" fill="#3a4256">vertical · stages jsonb</text>
+
+      <!-- identidad -->
+      <rect x="330" y="46" width="150" height="74" rx="9" fill="#fff" stroke="#b06367" stroke-width="1.6"/>
+      <text x="342" y="66" font-family="Outfit" font-size="12.5" font-weight="600" fill="#14171e">contacts · persona</text>
+      <text x="342" y="84" font-family="JetBrains Mono" font-size="10.5" fill="#3a4256">workspace_id FK</text>
+      <text x="342" y="99" font-family="JetBrains Mono" font-size="10.5" fill="#3a4256">nombre · email · tel.</text>
+      <text x="342" y="112" font-family="JetBrains Mono" font-size="10.5" fill="#b06367">UNIQUE (id, workspace_id)</text>
+
+      <rect x="330" y="150" width="150" height="74" rx="9" fill="#fff" stroke="#b06367" stroke-width="1.6"/>
+      <text x="342" y="170" font-family="Outfit" font-size="12.5" font-weight="600" fill="#14171e">leads · comercial</text>
+      <text x="342" y="188" font-family="JetBrains Mono" font-size="10.5" fill="#3a4256">contact_id FK · stage</text>
+      <text x="342" y="203" font-family="JetBrains Mono" font-size="10.5" fill="#3a4256">owner_user_id FK</text>
+      <text x="342" y="216" font-family="JetBrains Mono" font-size="10.5" fill="#b06367">← LA CARTERA</text>
+
+      <rect x="330" y="242" width="150" height="66" rx="9" fill="#fff" stroke="#b06367" stroke-width="1.6"/>
+      <text x="342" y="262" font-family="Outfit" font-size="12.5" font-weight="600" fill="#14171e">lead_stage_history</text>
+      <text x="342" y="280" font-family="JetBrains Mono" font-size="10.5" fill="#3a4256">lead_id · from · to</text>
+      <text x="342" y="295" font-family="JetBrains Mono" font-size="10.5" fill="#3a4256">changed_by · changed_at</text>
+
+      <!-- nucleo comercial -->
+      <rect x="640" y="46" width="150" height="86" rx="9" fill="#fff" stroke="#e9e3d6"/>
+      <text x="652" y="66" font-family="Outfit" font-size="12.5" font-weight="600" fill="#14171e">opportunities</text>
+      <text x="652" y="84" font-family="JetBrains Mono" font-size="10.5" fill="#3a4256">lead_id FK · stage</text>
+      <text x="652" y="99" font-family="JetBrains Mono" font-size="10.5" fill="#3a4256">value · owner_user_id</text>
+      <text x="652" y="114" font-family="JetBrains Mono" font-size="10.5" fill="#3a4256">→ pipeline Kanban</text>
+
+      <rect x="806" y="46" width="154" height="86" rx="9" fill="#fff" stroke="#e9e3d6"/>
+      <text x="818" y="66" font-family="Outfit" font-size="12.5" font-weight="600" fill="#14171e">lead_activities</text>
+      <text x="818" y="84" font-family="JetBrains Mono" font-size="10.5" fill="#3a4256">lead_id FK · type</text>
+      <text x="818" y="99" font-family="JetBrains Mono" font-size="10.5" fill="#3a4256">occurred_at · body</text>
+      <text x="818" y="114" font-family="JetBrains Mono" font-size="10.5" fill="#b06367">owner_user_id</text>
+
+      <rect x="640" y="150" width="150" height="86" rx="9" fill="#fff" stroke="#e9e3d6"/>
+      <text x="652" y="170" font-family="Outfit" font-size="12.5" font-weight="600" fill="#14171e">objections</text>
+      <text x="652" y="188" font-family="JetBrains Mono" font-size="10.5" fill="#3a4256">categoría · causa</text>
+      <text x="652" y="203" font-family="JetBrains Mono" font-size="10.5" fill="#3a4256">diagnóstico · respuesta</text>
+      <text x="652" y="218" font-family="JetBrains Mono" font-size="10.5" fill="#3a4256">+ lead_objections</text>
+
+      <rect x="806" y="150" width="154" height="86" rx="9" fill="#fff" stroke="#e9e3d6"/>
+      <text x="818" y="170" font-family="Outfit" font-size="12.5" font-weight="600" fill="#14171e">commercial_templates</text>
+      <text x="818" y="188" font-family="JetBrains Mono" font-size="10.5" fill="#3a4256">canal · etapa · vertical</text>
+      <text x="818" y="203" font-family="JetBrains Mono" font-size="10.5" fill="#3a4256">texto · variables</text>
+      <text x="818" y="218" font-family="JetBrains Mono" font-size="10.5" fill="#3a4256">aprobado · modificado</text>
+
+      <rect x="640" y="254" width="150" height="66" rx="9" fill="#fff" stroke="#e9e3d6"/>
+      <text x="652" y="274" font-family="Outfit" font-size="12.5" font-weight="600" fill="#14171e">tasks · meetings</text>
+      <text x="652" y="292" font-family="JetBrains Mono" font-size="10.5" fill="#3a4256">lead_id · due_at</text>
+      <text x="652" y="307" font-family="JetBrains Mono" font-size="10.5" fill="#3a4256">resultado · recordatorio</text>
+
+      <rect x="806" y="254" width="154" height="66" rx="9" fill="#fff" stroke="#e9e3d6"/>
+      <text x="818" y="274" font-family="Outfit" font-size="12.5" font-weight="600" fill="#14171e">nba · auditoría</text>
+      <text x="818" y="292" font-family="JetBrains Mono" font-size="10.5" fill="#3a4256">next_best_action_events</text>
+      <text x="818" y="307" font-family="JetBrains Mono" font-size="10.5" fill="#3a4256">audit_logs · suppression</text>
+
+      <!-- red -->
+      <rect x="20" y="326" width="150" height="74" rx="9" fill="#fff" stroke="#e9e3d6"/>
+      <text x="32" y="346" font-family="Outfit" font-size="12.5" font-weight="600" fill="#14171e">partners · socios</text>
+      <text x="32" y="364" font-family="JetBrains Mono" font-size="10.5" fill="#3a4256">sponsor_partner_id FK</text>
+      <text x="32" y="379" font-family="JetBrains Mono" font-size="10.5" fill="#3a4256">nivel · estado · fecha</text>
+
+      <rect x="20" y="418" width="150" height="74" rx="9" fill="#fff" stroke="#e9e3d6"/>
+      <text x="32" y="438" font-family="Outfit" font-size="12.5" font-weight="600" fill="#14171e">teams · team_members</text>
+      <text x="32" y="456" font-family="JetBrains Mono" font-size="10.5" fill="#3a4256">partner_id FK</text>
+      <text x="32" y="471" font-family="JetBrains Mono" font-size="10.5" fill="#3a4256">equipo · responsable</text>
+
+      <!-- servicios -->
+      <rect x="470" y="326" width="150" height="74" rx="9" fill="#fff" stroke="#e9e3d6"/>
+      <text x="482" y="346" font-family="Outfit" font-size="12.5" font-weight="600" fill="#14171e">customers</text>
+      <text x="482" y="364" font-family="JetBrains Mono" font-size="10.5" fill="#3a4256">contact_id FK ← reutiliza</text>
+      <text x="482" y="379" font-family="JetBrains Mono" font-size="10.5" fill="#b06367">nunca duplica persona</text>
+
+      <rect x="470" y="418" width="150" height="74" rx="9" fill="#fff" stroke="#e9e3d6"/>
+      <text x="482" y="438" font-family="Outfit" font-size="12.5" font-weight="600" fill="#14171e">products · contracts</text>
+      <text x="482" y="456" font-family="JetBrains Mono" font-size="10.5" fill="#3a4256">customer_id FK · duración</text>
+      <text x="482" y="471" font-family="JetBrains Mono" font-size="10.5" fill="#3a4256">inicio · vencimiento</text>
+
+      <rect x="700" y="326" width="150" height="74" rx="9" fill="#fff" stroke="#e9e3d6"/>
+      <text x="712" y="346" font-family="Outfit" font-size="12.5" font-weight="600" fill="#14171e">renewals</text>
+      <text x="712" y="364" font-family="JetBrains Mono" font-size="10.5" fill="#3a4256">contract_id FK · aviso</text>
+      <text x="712" y="379" font-family="JetBrains Mono" font-size="10.5" fill="#3a4256">días antes configurables</text>
+
+      <rect x="700" y="418" width="150" height="74" rx="9" fill="#fff" stroke="#e9e3d6"/>
+      <text x="712" y="438" font-family="Outfit" font-size="12.5" font-weight="600" fill="#14171e">sales · recurring</text>
+      <text x="712" y="456" font-family="JetBrains Mono" font-size="10.5" fill="#3a4256">importe · periodo</text>
+      <text x="712" y="471" font-family="JetBrains Mono" font-size="10.5" fill="#3a4256">cliente · recurrencia</text>
+
+      <!-- relaciones -->
+      <g stroke="#b9b3a4" stroke-width="1.2" fill="none" marker-end="url(#ar2)">
+        <path d="M170,89 L330,83"/><path d="M95,150 L95,132"/>
+        <path d="M170,187 L330,183"/><path d="M170,242 L300,187"/>
+        <path d="M480,187 L640,89"/>
+        <path d="M480,187 L806,89"/>
+        <path d="M480,183 L640,187"/>
+        <path d="M480,275 L640,275"/>
+        <path d="M170,363 L300,187"/>
+        <path d="M170,455 L300,187"/>
+        <path d="M480,363 L620,130"/>
+        <path d="M620,455 L620,410"/>
+        <path d="M700,363 L640,300"/>
+      </g>
+    </svg>
+    <p class="muted" style="font-size:12.5px; margin:14px 0 0">Lectura de la clave foránea roja: <span class="mono">leads.owner_user_id</span>
+      es la columna que convierte una organización en un conjunto de carteras privadas. Todo lo demás cuelga de ella
+      por RLS, no por filtros de interfaz.</p>
+  </div>
+
+  <div class="grid2" style="margin-top:18px">
+    <div class="card">
+      <h3>Decisiones de modelado</h3>
+      <table style="margin-top:6px">
+        <tbody>
+          <tr><td class="muted" style="width:38%">Persona única</td><td><span class="mono">contacts</span> es la persona; <span class="mono">leads</span> es la ficha comercial; <span class="mono">customers</span> reutiliza el mismo <span class="mono">contact_id</span>. Conversión sin duplicar.</td></tr>
+          <tr><td class="muted">Etapas configurables</td><td>Se sustituye el <span class="mono">CHECK</span> fijo de <span class="mono">stage</span> por tabla <span class="mono">pipeline_stages</span> por vertical, con orden y color propios.</td></tr>
+          <tr><td class="muted">Historial</td><td>Todo cambio de etapa se inserta en <span class="mono">lead_stage_history</span> mediante trigger, con estado anterior, nuevo, usuario y fecha.</td></tr>
+          <tr><td class="muted">Sin comisiones inventadas</td><td>No se modelan niveles, porcentajes ni reglas económicas hasta que las defina el propietario.</td></tr>
+          <tr><td class="muted">Verticalidad</td><td>Cada KPI y cada módulo declaran su vertical; las métricas de captación de socios y de clientes no se mezclan.</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="card">
+      <h3>Todas las tablas de negocio llevan <span class="mono">workspace_id</span></h3>
+      <p class="muted" style="font-size:14px; margin:0 0 12px">Cada una con clave foránea compuesta
+        <span class="mono">(id, workspace_id)</span> única, para que ninguna relación pueda cruzar de organización.
+        Es el patrón que ya usa el esquema actual y se generaliza a todas las tablas nuevas.</p>
+      <div class="bench" style="grid-template-columns:150px 1fr 78px"><span class="bench-label">Con <span class="mono">workspace_id</span></span><div class="bench-track"><div class="bench-fill" style="width:100%"></div></div><span class="bench-val">18 / 18</span></div>
+      <div class="bench" style="grid-template-columns:150px 1fr 78px"><span class="bench-label">Con FK compuesta</span><div class="bench-track"><div class="bench-fill" style="width:83%"></div></div><span class="bench-val">15 / 18</span></div>
+      <div class="bench" style="grid-template-columns:150px 1fr 78px"><span class="bench-label">Con índice</span><div class="bench-track"><div class="bench-fill" style="width:89%"></div></div><span class="bench-val">16 / 18</span></div>
+      <p class="muted" style="font-size:12.5px; margin:12px 0 0">Objetivo declarado del modelo final: 18 / 18 en los tres indicadores.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ============================ PRIVACIDAD ============================ -->
+<section id="privacidad">
+  <h2 class="sh"><span class="num">06</span>Privacidad de carteras: el mecanismo</h2>
+  <p class="sub">Este es el requisito que marca la diferencia entre un CRM y un activo comercial defendible.
+    La regla se aplica en PostgreSQL, no en React: el frontend no decide qué se ve.</p>
+
+  <div class="grid2">
+    <div class="card">
+      <h3><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="10" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>El antes y el después</h3>
+      <svg viewBox="0 0 440 250" width="100%" style="margin-top:10px" role="img" aria-label="Comparativa de RLS">
+        <text x="0" y="16" font-family="Outfit" font-size="12" font-weight="600" fill="#b06367">HOY · TODO O NADA</text>
+        <rect x="0" y="26" width="196" height="92" rx="10" fill="#fff" stroke="#e9e3d6"/>
+        <text x="16" y="48" font-family="Outfit" font-size="12" fill="#14171e">Workspace A</text>
+        <rect x="16" y="58" width="78" height="44" rx="7" fill="rgba(176,99,103,.10)" stroke="#b06367"/><text x="55" y="78" text-anchor="middle" font-family="Outfit" font-size="11.5" fill="#9c4b4f">Socio 1</text><text x="55" y="93" text-anchor="middle" font-family="Outfit" font-size="10.5" fill="#7c7a72">leads</text>
+        <rect x="102" y="58" width="78" height="44" rx="7" fill="rgba(176,99,103,.10)" stroke="#b06367"/><text x="141" y="78" text-anchor="middle" font-family="Outfit" font-size="11.5" fill="#9c4b4f">Socio 2</text><text x="141" y="93" text-anchor="middle" font-family="Outfit" font-size="10.5" fill="#7c7a72">leads</text>
+        <text x="16" y="84" font-family="Outfit" font-size="10" fill="#7c7a72">cada socio ve la cartera del otro</text>
+
+        <text x="0" y="148" font-family="Outfit" font-size="12" font-weight="600" fill="#2f6f5e">PROPUESTO · POR CARTERA</text>
+        <rect x="0" y="158" width="196" height="92" rx="10" fill="#fff" stroke="#e9e3d6"/>
+        <text x="16" y="180" font-family="Outfit" font-size="12" fill="#14171e">Workspace A</text>
+        <rect x="16" y="190" width="78" height="44" rx="7" fill="rgba(47,111,94,.10)" stroke="#2f6f5e"/><text x="55" y="210" text-anchor="middle" font-family="Outfit" font-size="11.5" fill="#2f6f5e">Socio 1</text><text x="55" y="225" text-anchor="middle" font-family="Outfit" font-size="10.5" fill="#7c7a72">su cartera</text>
+        <rect x="102" y="190" width="78" height="44" rx="7" fill="#f7f5f0" stroke="#e9e3d6" stroke-dasharray="3 2"/><text x="141" y="210" text-anchor="middle" font-family="Outfit" font-size="11.5" fill="#7c7a72">Socio 2</text><text x="141" y="225" text-anchor="middle" font-family="Outfit" font-size="10.5" fill="#b06367">invisible</text>
+        <text x="16" y="244" font-family="Outfit" font-size="10" fill="#7c7a72">ni el propietario ve la cartera ajena</text>
+
+        <text x="228" y="30" font-family="Outfit" font-size="12" font-weight="600" fill="#7c7a72">CAPAS DE VISIBILIDAD</text>
+        <g font-family="Outfit" font-size="11.5">
+          <rect x="228" y="42" width="212" height="56" rx="9" fill="#fff" stroke="#e9e3d6"/>
+          <text x="242" y="62" fill="#14171e" font-weight="600">1 · Organizativa</text>
+          <text x="242" y="78" fill="#7c7a72">nombre, patrocinador, nivel,</text>
+          <text x="242" y="92" fill="#7c7a72">estado, actividad agregada</text>
+          <rect x="228" y="108" width="212" height="56" rx="9" fill="#fff" stroke="#e9e3d6"/>
+          <text x="242" y="128" fill="#14171e" font-weight="600">2 · Agregada</text>
+          <text x="242" y="144" fill="#7c7a72">leads, reuniones, incorporaciones</text>
+          <text x="242" y="158" fill="#7c7a72">con umbral anti-reidentificación</text>
+          <rect x="228" y="174" width="212" height="56" rx="9" fill="#fff" stroke="#e9e3d6"/>
+          <text x="242" y="194" fill="#14171e" font-weight="600">3 · Privada</text>
+          <text x="242" y="210" fill="#7c7a72">nombre, teléfono, email, notas,</text>
+          <text x="242" y="224" fill="#7c7a72">objeciones, reuniones: solo el dueño</text>
+        </g>
+      </svg>
+    </div>
+
+    <div class="card">
+      <h3>La política que lo hace cumplir</h3>
+      <p class="muted" style="font-size:13.5px; margin:0 0 12px">Las funciones viven en el esquema <span class="mono">private</span>,
+        con <span class="mono">search_path = ''</span>, y solo devuelven agregados cuando el llamador no es el dueño.</p>
+<pre><span class="c">-- La cartera es la unidad de acceso</span>
+<span class="k">create or replace function</span> private.can_access_portfolio(
+  _lead_id uuid
+) <span class="k">returns boolean</span>
+<span class="k">language</span> sql stable security definer
+<span class="k">set</span> search_path = <span class="s">''</span>
+<span class="k">as</span> $$
+  <span class="k">select exists</span> (
+    <span class="k">select</span> 1
+    <span class="k">from</span> public.leads l
+    <span class="k">where</span> l.id = _lead_id
+      <span class="k">and</span> l.owner_user_id = (select auth.uid())
+  );
+$$;
+
+<span class="c">-- Aplicado a cada tabla privada</span>
+<span class="k">create policy</span> <span class="s">"members manage only their portfolio"</span>
+  <span class="k">on</span> public.leads <span class="k">for</span> all <span class="k">to</span> authenticated
+  <span class="k">using</span>      ((select private.can_access_portfolio(id)))
+  <span class="k">with check</span>   (owner_user_id = (select auth.uid()));
+
+<span class="c">-- Estadísticas: agregados, nunca filas</span>
+<span class="k">create or replace function</span> public.partner_activity_stats(
+  _workspace_id uuid
+) <span class="k">returns table</span> (...)
+<span class="k">language</span> sql stable security definer
+<span class="k">set</span> search_path = <span class="s">''</span>
+<span class="k">as</span> $$
+  <span class="c">-- filtra celdas con n &lt; 5 para impedir</span>
+  <span class="c">-- reidentificación en equipos pequeños</span>
+$$;</pre>
+    </div>
+  </div>
+
+  <div class="grid3" style="margin-top:18px">
+    <div class="card">
+      <h3>Reglas que se implementan</h3>
+      <ul style="margin:6px 0 0; padding-left:18px; font-size:14px; color:var(--ink-2); line-height:1.65">
+        <li>La relación de patrocinio <b>nunca</b> concede acceso a carteras.</li>
+        <li>El propietario ve la <b>estructura</b> completa de socios, no sus leads.</li>
+        <li>Las estadísticas agregadas aplican umbral <span class="mono">n &lt; 5</span>.</li>
+        <li>Sin <span class="mono">SECURITY DEFINER</span> sin comprobación de permisos y <span class="mono">search_path</span> fijo.</li>
+        <li>Ninguna vista ni RPC expone datos personales por relaciones anidadas.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>Pruebas obligatorias</h3>
+      <ul style="margin:6px 0 0; padding-left:18px; font-size:14px; color:var(--ink-2); line-height:1.65">
+        <li>Árbol de <b>tres niveles</b> de jerarquía.</li>
+        <li>El propietario ve todos los socios y <b>ningún</b> lead ajeno.</li>
+        <li>Un socio no ve leads de su patrocinador ni de niveles inferiores.</li>
+        <li>Consultas directas a la API de Supabase respetan las restricciones.</li>
+        <li>Las estadísticas agregadas no permiten reidentificar.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>Y también</h3>
+      <ul style="margin:6px 0 0; padding-left:18px; font-size:14px; color:var(--ink-2); line-height:1.65">
+        <li><span class="mono">suppression_records</span>: nadie excluido recibe recomendaciones.</li>
+        <li><span class="mono">privacy_records</span>: procedencia, finalidad y base jurídica.</li>
+        <li><span class="mono">audit_logs</span>: toda modificación relevante queda registrada.</li>
+        <li>Exportación y supresión por persona, sin dejar rastro en las carteras.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- ============================ MATRIZ ============================ -->
+<section id="matriz">
+  <h2 class="sh"><span class="num">07</span>Cobertura de los criterios de aceptación del MVP</h2>
+  <p class="sub">Los 16 criterios del apartado 23 del pliego, con el estado real tras la inspección.
+    Ninguno se declara cumplido sin ejecución que lo demuestre.</p>
+
+  <div class="card">
+    <table>
+      <thead><tr><th style="width:44%">Criterio</th><th style="width:15%">Estado</th><th style="width:23%">Base existente</th><th>Brecha a cerrar</th></tr></thead>
+      <tbody>
+        <tr><td>1 · Autenticación privada</td><td><span class="pill ok">base sólida</span></td><td>Supabase Auth, SSO, confirmación, set-password</td><td>Añadir política de Contraseña única del propietario</td></tr>
+        <tr><td>2 · Gestionar leads</td><td><span class="pill warn">parcial</span></td><td><span class="mono">contacts</span> con nombre, email, empresa</td><td>Tabla <span class="mono">leads</span>, captación, cualificación, etiquetas, duplicados</td></tr>
+        <tr><td>3 · Clasificar prospectos</td><td><span class="pill bad">ausente</span></td><td>—</td><td>Interés, necesidad, autoridad, encaje, potencial, prioridad</td></tr>
+        <tr><td>4 · Gestionar el pipeline</td><td><span class="pill warn">parcial</span></td><td><span class="mono">opportunities</span> con etapa</td><td>Etapas configurables, historial de cambios, detección de estancamiento</td></tr>
+        <tr><td>5 · Registrar conversaciones</td><td><span class="pill warn">parcial</span></td><td><span class="mono">activities</span> genéricas</td><td>Tipos del pliego, resultado de reunión, vínculo con lead</td></tr>
+        <tr><td>6 · Programar seguimientos</td><td><span class="pill ok">base sólida</span></td><td><span class="mono">tasks</span> con prioridad y vencimiento</td><td>Próximo contacto en el lead, «sin siguiente acción»</td></tr>
+        <tr><td>7 · Consultar la agenda</td><td><span class="pill ok">funcional</span></td><td><span class="mono">calendar_events</span> mes/semana/día</td><td>Integrar con lead, cliente y socio; alertas de renovación</td></tr>
+        <tr><td>8 · Biblioteca de objeciones</td><td><span class="pill bad">ausente</span></td><td>—</td><td>Módulo completo con 20 categorías iniciales y respuestas por canal</td></tr>
+        <tr><td>9 · Gestionar plantillas</td><td><span class="pill bad">ausente</span></td><td>—</td><td><span class="mono">commercial_templates</span> con variables y aprobación</td></tr>
+        <tr><td>10 · Consultar el dashboard</td><td><span class="pill warn">parcial</span></td><td>Dashboard con datos ficticios</td><td>KPIs reales, filtros temporales, definición y fórmula visibles</td></tr>
+        <tr><td>11 · Métricas reales</td><td><span class="pill bad">ausente</span></td><td>—</td><td>Capa de KPIs con numerador, denominador y fuente por indicador</td></tr>
+        <tr><td>12 · Socios como registros</td><td><span class="pill bad">ausente</span></td><td>—</td><td><span class="mono">partners</span>, jerarquía, equipos, sin acceso de usuario</td></tr>
+        <tr><td>13 · Mantener historial</td><td><span class="pill warn">parcial</span></td><td><span class="mono">activities</span> y <span class="mono">audit_logs</span> parcial</td><td><span class="mono">lead_stage_history</span> completo e inmutable</td></tr>
+        <tr><td>14 · Aislamiento de datos</td><td><span class="pill bad">crítico</span></td><td>RLS por organización, correcto</td><td>RLS por cartera: requisito crítico del pliego</td></tr>
+        <tr><td>15 · Pruebas críticas</td><td><span class="pill bad">ausente</span></td><td>—</td><td>Suite con las 8 pruebas obligatorias, con jerarquía de 3 niveles</td></tr>
+        <tr><td>16 · Compilar en producción</td><td><span class="pill ok">cumple hoy</span></td><td>Build correcto, 14 rutas</td><td>Mantener; configurar Vercel</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<!-- ============================ FASES ============================ -->
+<section id="fases">
+  <h2 class="sh"><span class="num">08</span>Plan de fases</h2>
+  <p class="sub">Cada entrega es pequeña y verificable. No se pasa de fase sin comprobar la anterior.</p>
+
+  <div class="card">
+    <ol class="timeline">
+      <li class="cur"><div class="tl-t">Fase 0 · Descubrimiento <span class="pill ok">este documento</span></div>
+        <div class="tl-d">Inspección, diagnóstico, arquitectura, modelo de datos, preguntas pendientes. Sin una línea de código escrita.</div></li>
+      <li><div class="tl-t">Fase 1 · Núcleo CRM <span class="pill neutral">siguiente</span></div>
+        <div class="tl-d">Migraciones de <span class="mono">leads</span>, cartera y etapas. RLS por cartera. Auth privada del propietario. CRM, pipeline, agenda, objeciones, plantillas y dashboard con métricas reales. Arreglo del lint y suite de tests.</div></li>
+      <li><div class="tl-t">Fase 2 · Vertical de servicios</div>
+        <div class="tl-d">Clientes, productos, contratos, renovaciones con alerta por plazo, cartera, ventas y métricas económicas.</div></li>
+      <li><div class="tl-t">Fase 3 · Vertical de redes</div>
+        <div class="tl-d">Socios, patrocinadores, equipos, jerarquía, incorporaciones, productividad y métricas de estructura con agregados y umbral de reidentificación.</div></li>
+      <li><div class="tl-t">Fase 4 · Inteligencia comercial</div>
+        <div class="tl-d">Next Best Action sobre el motor de reglas ya existente, analítica avanzada, asistente de objeciones y generación de mensajes. La IA solo con documentación aprobada.</div></li>
+      <li><div class="tl-t">Fase 5 · Preparación SaaS</div>
+        <div class="tl-d">Registro de organizaciones, <span class="mono">memberships</span> con pertenencia múltiple, roles completos, planes y facturación en módulo independiente.</div></li>
+    </ol>
+  </div>
+
+  <div class="call note" style="margin-top:16px">
+    <div class="ct">Secuencia de arranque</div>
+    <p>Lo primero que se ejecutará, en este orden y sin saltos: <b>(1)</b> restituir el acceso al servidor de base de
+      datos, <b>(2)</b> reconciliar el esquema real con las migraciones locales y mover el SQL suelto de
+      <span class="mono">database/</span> a <span class="mono">supabase/migrations/</span>, <b>(3)</b> corregir el lint y montar
+      la base de tests, <b>(4)</b> migración de cartera y RLS por cartera, <b>(5)</b> módulo de leads y pipeline.
+      Nada de eso se ejecuta antes de responder las cuatro preguntas de abajo.</p>
+  </div>
+</section>
+
+<!-- ============================ PREGUNTAS ============================ -->
+<section id="preguntas">
+  <h2 class="sh"><span class="num">09</span>Preguntas abiertas</h2>
+  <p class="sub">Solo cuatro, y ninguna resoluble por inspección. Cada una cambia de forma material lo que se
+    construye a continuación. Las respondas con un clic en el cuestionario que acompaña a este documento.</p>
+
+  <div style="display:flex; flex-direction:column; gap:14px">
+    <div class="q">
+      <div class="qn">01 · ¿Dónde vive el código?</div>
+      <p>El repositorio base está fuera del espacio de trabajo seleccionado y ya tiene git remoto y Supabase enlazado.
+        Trabajar fuera del espacio de trabajo requiere permisos adicionales en cada operación.</p>
+      <div class="opts">
+        <div class="opt"><b>Continuar en nexo-ai-starter</b> — conserva el historial, el remoto y el enlace con Supabase. Es la opción que menos riesgo acumula.</div>
+        <div class="opt"><b>Mover una copia a este espacio de trabajo</b> — todo dentro de Proyectos__ia_miniMax, pero requiere reenganchar el remoto y el proyecto de Supabase.</div>
+        <div class="opt"><b>Repositorio nuevo en el espacio de trabajo</b> — parte de cero, migrando el esquema. Descarta el trabajo ya hecho: no lo recomiendo.</div>
+      </div>
+    </div>
+
+    <div class="q">
+      <div class="qn">02 · ¿Cómo se restituye el acceso a la base de datos?</div>
+      <p>La clave secreta guardada es inválida y no puedo modificarla. Sin ella no puedo verificar qué migraciones
+        están aplicadas ni desplegar el esquema nuevo. Ninguna de las opciones implica tocar credenciales por mi cuenta.</p>
+      <div class="opts">
+        <div class="opt"><b>Generas una clave secreta nueva</b> en el panel de Supabase y la colocas tú mismo en <span class="mono">.env.local</span>. Es lo más rápido y no expone nada.</div>
+        <div class="opt"><b>Facilitas un token de gestión de Supabase</b> para que la CLI pueda aplicar migraciones de forma nativa y auditable.</div>
+        <div class="opt"><b>Preparo las migraciones y no las aplico</b> — el SQL queda listo y revisado, y tú lo ejecutas desde el editor. Entrega más lenta y sin verificación.</div>
+      </div>
+    </div>
+
+    <div class="q">
+      <div class="qn">03 · ¿El propietario puede abrir la cartera de un socio?</div>
+      <p>El pliego lo prohíbe de forma absoluta, y así se va a implementar por defecto. Pero tiene una consecuencia
+        operativa: no podrás corregir ni verificar la ficha de un prospecto concreto de un socio, ni preparar tú
+        mismo su siguiente movimiento. Solo verás cifras agregadas y actividad de equipo.</p>
+      <div class="opts">
+        <div class="opt"><b>Solo agregados</b> — coherente con el pliego y con la promesa de privacidad. El coaching se hace con métricas de equipo, no con las fichas.</div>
+        <div class="opt"><b>Agregados más un acceso excepcional justificado</b> — una vía registrada en auditoría, para casos de'incidente. Reduce la garantía de privacidad.</div>
+      </div>
+    </div>
+
+    <div class="q">
+      <div class="qn">04 · ¿Qué vertical entra en Fase 1?</div>
+      <p>Determina qué módulos se construyen primero y qué métricas se validan antes de las demás.</p>
+      <div class="opts">
+        <div class="opt"><b>Servicios esenciales</b> — clientes, contratos y renovaciones, que es donde el retorno comercial se mide antes.</div>
+        <div class="opt"><b>Redes de distribución</b> — socios, jerarquía y privacidad de carteras, la parte más delicada del pliego.</div>
+        <div class="opt"><b>Las dos, con el núcleo común primero</b> — más trabajo en Fase 1, pero valida el diseño multvertical antes de que se consolide.</div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <span>NEXUS NETWORK CRM · Fase 0 · Diagnóstico técnico · 26 de noviembre de 2026</span>
+  <span>Documento generado tras inspección del repositorio, su base de datos enlazada y sus verificaciones</span>
+</footer>
+
+</div>
+</body>
+</html>

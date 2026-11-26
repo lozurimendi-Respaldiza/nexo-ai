@@ -28,7 +28,7 @@ export default async function OpportunitiesPage({
 }) {
   const params = await searchParams;
   const { supabase, workspaceId, role } = await getWorkspaceContext();
-  const db = supabase as any;
+  const db = supabase;
 
   const { data: opportunities, error } = await db
     .from("opportunities")
@@ -46,7 +46,7 @@ export default async function OpportunitiesPage({
 
   const contactMap = new Map<string, string>(
     (contacts ?? []).map(
-      (c: any): [string, string] => [
+      (c): [string, string] => [
         String(c.id),
         [c.first_name, c.last_name].filter(Boolean).join(" ") ||
           String(c.company || "Contacto"),
@@ -56,14 +56,14 @@ export default async function OpportunitiesPage({
 
   const rows = opportunities ?? [];
   const active = rows.filter(
-    (o: any) => !["won", "lost"].includes(o.stage)
+    (o) => !["won", "lost"].includes(o.stage)
   );
   const total = active.reduce(
-    (sum: number, o: any) => sum + Number(o.value || 0),
+    (sum, o) => sum + Number(o.value || 0),
     0
   );
   const weighted = active.reduce(
-    (sum: number, o: any) =>
+    (sum, o) =>
       sum +
       (Number(o.value || 0) * Number(o.probability || 0)) / 100,
     0
@@ -178,10 +178,10 @@ export default async function OpportunitiesPage({
         <section className="mt-8 grid gap-4 xl:grid-cols-3">
           {stages.map(([stage, label]) => {
             const items = rows.filter(
-              (o: any) => o.stage === stage
+              (o) => o.stage === stage
             );
             const subtotal = items.reduce(
-              (sum: number, o: any) => sum + Number(o.value || 0),
+              (sum, o) => sum + Number(o.value || 0),
               0
             );
 
@@ -210,7 +210,7 @@ export default async function OpportunitiesPage({
                 </p>
 
                 <div className="space-y-3">
-                  {items.map((o: any) => (
+                  {items.map((o) => (
                     <Link
                       key={o.id}
                       href={`/opportunities/${o.id}`}
@@ -223,8 +223,9 @@ export default async function OpportunitiesPage({
                       <p className="font-medium">{o.title}</p>
 
                       <p className="nexo-muted mt-1 text-xs">
-                        {contactMap.get(o.contact_id) ??
-                          "Sin contacto vinculado"}
+                        {o.contact_id
+                          ? contactMap.get(o.contact_id) ?? "Sin contacto vinculado"
+                          : "Sin contacto vinculado"}
                       </p>
 
                       <div className="mt-3 flex items-center justify-between text-sm">

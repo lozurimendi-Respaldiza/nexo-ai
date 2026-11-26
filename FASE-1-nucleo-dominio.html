@@ -1,0 +1,591 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>NEXUS NETWORK CRM · Fase 1 · Núcleo de dominio y aislamiento de carteras</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display&family=Outfit:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+<style>
+  :root {
+    --cream: #f7f5f0;
+    --paper: #ffffff;
+    --line: #e9e3d6;
+    --line-soft: #f1ece1;
+    --ink: #14171e;
+    --body: #3a4256;
+    --muted: #7c7a72;
+    --primary: #2f6f5e;
+    --primary-soft: rgba(47, 111, 94, 0.08);
+    --warn: #b06367;
+    --warn-soft: rgba(176, 99, 103, 0.09);
+    --amber: #c97b3f;
+    --amber-soft: rgba(201, 123, 63, 0.1);
+    --radius: 16px;
+  }
+
+  * { box-sizing: border-box; }
+
+  html { scroll-behavior: smooth; }
+
+  body {
+    margin: 0;
+    background: var(--cream);
+    color: var(--body);
+    font-family: 'Outfit', sans-serif;
+    font-size: 15.5px;
+    line-height: 1.62;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 0 28px; }
+
+  .hero {
+    position: relative;
+    padding: 72px 0 44px;
+    border-bottom: 1px solid var(--line);
+    overflow: hidden;
+  }
+  .hero::before,
+  .hero::after {
+    content: "";
+    position: absolute;
+    width: 520px; height: 520px;
+    border-radius: 50%;
+    pointer-events: none;
+  }
+  .hero::before {
+    top: -260px; right: -140px;
+    background: radial-gradient(circle, rgba(47,111,94,0.07), rgba(47,111,94,0) 70%);
+  }
+  .hero::after {
+    bottom: -320px; left: -180px;
+    background: radial-gradient(circle, rgba(201,123,63,0.06), rgba(201,123,63,0) 70%);
+  }
+
+  .eyebrow {
+    display: inline-flex; align-items: center; gap: 8px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11.5px; letter-spacing: 0.14em; text-transform: uppercase;
+    color: var(--primary);
+    background: var(--primary-soft);
+    border: 1px solid rgba(47,111,94,0.18);
+    border-radius: 999px;
+    padding: 6px 14px;
+  }
+
+  h1 {
+    font-family: 'DM Serif Display', serif;
+    font-weight: 400;
+    font-size: 42px;
+    line-height: 1.14;
+    letter-spacing: -0.005em;
+    color: var(--ink);
+    margin: 26px 0 0;
+    max-width: 17ch;
+  }
+
+  .lede {
+    font-size: 17px;
+    color: var(--body);
+    max-width: 62ch;
+    margin: 20px 0 0;
+  }
+
+  .verdict {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 22px;
+    margin-top: 34px;
+  }
+  @media (max-width: 720px) { .verdict { grid-template-columns: 1fr; } }
+
+  .panel {
+    background: var(--paper);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 22px 24px;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.04);
+  }
+  .panel h3 {
+    margin: 0 0 10px;
+    font-size: 13px;
+    font-family: 'JetBrains Mono', monospace;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+  .panel p { margin: 0; color: var(--ink); }
+  .panel .note { color: var(--body); font-size: 14.5px; }
+
+  section { padding: 56px 0 0; }
+
+  .s-head { display: flex; align-items: baseline; gap: 14px; margin-bottom: 8px; }
+  .s-head svg { flex: none; color: var(--primary); }
+  h2 {
+    font-family: 'DM Serif Display', serif;
+    font-weight: 400;
+    font-size: 27px;
+    letter-spacing: -0.005em;
+    color: var(--ink);
+    margin: 0;
+  }
+  .s-sub { color: var(--body); margin: 0 0 26px; max-width: 74ch; }
+
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    background: var(--paper);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    overflow: hidden;
+    font-size: 14.5px;
+  }
+  th {
+    text-align: left;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11.5px; letter-spacing: 0.08em; text-transform: uppercase;
+    color: var(--muted);
+    padding: 13px 18px;
+    background: #fbfaf7;
+    border-bottom: 1px solid var(--line);
+    font-weight: 500;
+  }
+  td { padding: 13px 18px; border-bottom: 1px solid var(--line-soft); vertical-align: top; }
+  tr:last-child td { border-bottom: none; }
+  td.mono, .mono { font-family: 'JetBrains Mono', monospace; font-size: 12.5px; }
+
+  .tag {
+    display: inline-block;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    letter-spacing: 0.05em;
+    padding: 3px 9px;
+    border-radius: 999px;
+    border: 1px solid transparent;
+    white-space: nowrap;
+  }
+  .tag.ok { color: var(--primary); background: var(--primary-soft); border-color: rgba(47,111,94,0.2); }
+  .tag.warn { color: var(--warn); background: var(--warn-soft); border-color: rgba(176,99,103,0.22); }
+  .tag.note { color: var(--amber); background: var(--amber-soft); border-color: rgba(201,123,63,0.22); }
+
+  .figure {
+    background: var(--paper);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 26px 22px;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.04);
+  }
+  .figure figcaption {
+    margin-top: 18px;
+    font-size: 13.5px;
+    color: var(--muted);
+    border-top: 1px solid var(--line-soft);
+    padding-top: 14px;
+  }
+  .figure svg { width: 100%; height: auto; display: block; }
+
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 22px; }
+  @media (max-width: 860px) { .grid2 { grid-template-columns: 1fr; } }
+
+  .bench { display: grid; grid-template-columns: 150px 1fr 66px; gap: 12px; align-items: center; padding: 7px 0; }
+  .bench-label { font-size: 14px; color: var(--ink); }
+  .bench-track { height: 14px; background: var(--line-soft); border-radius: 6px; overflow: hidden; }
+  .bench-fill { height: 100%; background: var(--primary); border-radius: 6px; }
+  .bench-val { font-family: 'JetBrains Mono', monospace; font-size: 12.5px; color: var(--body); text-align: right; }
+
+  .timeline { list-style: none; padding: 0; margin: 0; position: relative; }
+  .timeline::before {
+    content: ""; position: absolute; left: 8px; top: 6px; bottom: 6px;
+    width: 2px; background: var(--primary); opacity: .3;
+  }
+  .timeline li { position: relative; padding: 0 0 26px 34px; }
+  .timeline li:last-child { padding-bottom: 0; }
+  .timeline li::before {
+    content: ""; position: absolute; left: 1px; top: 5px; width: 16px; height: 16px;
+    border-radius: 50%; background: #fff; border: 2px solid var(--primary);
+  }
+  .timeline li.blocked::before { border-color: var(--warn); }
+  .timeline strong { display: block; color: var(--ink); font-size: 15.5px; font-weight: 600; }
+  .timeline p { margin: 5px 0 0; font-size: 14.5px; }
+
+  .callout {
+    background: var(--warn-soft);
+    border: 1px solid rgba(176,99,103,0.22);
+    border-radius: var(--radius);
+    padding: 20px 24px;
+  }
+  .callout strong { color: var(--ink); display: block; margin-bottom: 6px; }
+  .callout p { margin: 0; }
+
+  footer {
+    margin-top: 64px;
+    border-top: 1px solid var(--line);
+    padding: 30px 0 60px;
+    color: var(--muted);
+    font-size: 13.5px;
+    display: flex;
+    justify-content: space-between;
+    gap: 20px;
+    flex-wrap: wrap;
+  }
+</style>
+</head>
+<body>
+
+<div class="hero">
+  <div class="wrap">
+    <span class="eyebrow">
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+      NEXUS NETWORK CRM · Fase 1
+    </span>
+    <h1>Núcleo de dominio y aislamiento real de carteras</h1>
+    <p class="lede">
+      El núcleo común queda construido y verificado: reglas de negocio puras, 36 pruebas en verde y
+      el aislamiento por cartera deslocado a PostgreSQL. Lo que sigue sin poder afirmarse es el
+      estado del servidor, y la razón es una sola: la clave de API del entorno no es válida.
+    </p>
+
+    <div class="verdict">
+      <div class="panel">
+        <h3>Lo que está hecho</h3>
+        <p>Dominio de leads, socios y KPIs con pruebas. Cuatro migraciones nuevas que aíslan la
+        cartera en RLS. Tipos de base de datos alineados con el esquema. Código base limpio:
+        0 errores de lint, 0 avisos, build de producción correcto.</p>
+      </div>
+      <div class="panel">
+        <h3>Lo que no está verificado</h3>
+        <p class="note">Ninguna migración se ha aplicado contra el servidor. Las 8 pruebas críticas
+        de privacidad del pliego siguen pendientes porque requieren credenciales válidas y tres
+        usuarios reales en una jerarquía.</p>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="wrap">
+
+  <section>
+    <div class="s-head">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 11 3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+      <h2>Verificaciones ejecutadas</h2>
+    </div>
+    <p class="s-sub">
+      Comandos ejecutados en esta entrega, con su código de salida real. Ninguna afirmación de este
+      documento se apoya en una ejecución no realizada.
+    </p>
+
+    <div class="grid2">
+      <div>
+        <table>
+          <thead>
+            <tr><th>Comando</th><th>Resultado</th><th>Salida</th></tr>
+          </thead>
+          <tbody>
+            <tr><td class="mono">npm run typecheck</td><td><span class="tag ok">verde</span></td><td class="mono">exit 0</td></tr>
+            <tr><td class="mono">npm run lint</td><td><span class="tag ok">verde</span></td><td class="mono">0 errores · 0 avisos</td></tr>
+            <tr><td class="mono">npm run test</td><td><span class="tag ok">verde</span></td><td class="mono">36 de 36</td></tr>
+            <tr><td class="mono">npm run build</td><td><span class="tag ok">verde</span></td><td class="mono">24 rutas</td></tr>
+            <tr><td class="mono">python scripts/check_migrations.py</td><td><span class="tag ok">verde</span></td><td class="mono">17 ficheros · 0 problemas</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="panel">
+        <h3>De dónde partía el código</h3>
+        <div class="bench">
+          <span class="bench-label">Errores de lint</span>
+          <div class="bench-track"><div class="bench-fill" style="width:100%"></div></div>
+          <span class="bench-val">37</span>
+        </div>
+        <div class="bench">
+          <span class="bench-label">Ahora</span>
+          <div class="bench-track"><div class="bench-fill" style="width:0%"></div></div>
+          <span class="bench-val">0</span>
+        </div>
+        <div class="bench" style="margin-top:14px;padding-top:14px;border-top:1px dashed var(--line)">
+          <span class="bench-label">Pruebas de dominio</span>
+          <div class="bench-track"><div class="bench-fill" style="width:100%"></div></div>
+          <span class="bench-val">36</span>
+        </div>
+        <p class="note" style="margin-top:16px;font-size:14.5px;color:var(--body)">
+          Los 37 errores de lint no eran cosméticos: al retirar los <code>supabase as any</code> aparecieron
+          fallos de tipos reales sobre fechas nulas y referencias opcionales. Los que estaban ocultos
+          se corrigieron en origen.
+        </p>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="s-head">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+      <h2>Arquitectura del núcleo</h2>
+    </div>
+    <p class="s-sub">
+      Tres capas con responsabilidades separadas. La capa superior no conoce la base de datos, y por
+      eso sus reglas se prueban sin servidor. La inferior es la única que decide quién ve qué.
+    </p>
+
+    <figure class="figure">
+      <svg viewBox="0 0 900 330" role="img" aria-label="Diagrama de capas del núcleo CRM">
+        <defs>
+          <marker id="arrow" markerWidth="9" markerHeight="9" refX="7" refY="4.5" orient="auto">
+            <path d="M0 0 L9 4.5 L0 9 z" fill="#7c7a72"/>
+          </marker>
+        </defs>
+
+        <rect x="12" y="14" width="876" height="86" rx="12" fill="#fbfaf7" stroke="#e9e3d6"/>
+        <text x="34" y="44" font-family="'JetBrains Mono', monospace" font-size="11.5" fill="#7c7a72" letter-spacing="1.2">CAPA 1 · DOMINIO PURO — sin base de datos, probada en aislamiento</text>
+        <rect x="34" y="58" width="196" height="30" rx="7" fill="#ffffff" stroke="#e9e3d6"/>
+        <text x="52" y="78" font-family="'Outfit', sans-serif" font-size="13.5" fill="#14171e">leads.ts</text>
+        <rect x="244" y="58" width="196" height="30" rx="7" fill="#ffffff" stroke="#e9e3d6"/>
+        <text x="262" y="78" font-family="'Outfit', sans-serif" font-size="13.5" fill="#14171e">portfolio.ts</text>
+        <rect x="454" y="58" width="196" height="30" rx="7" fill="#ffffff" stroke="#e9e3d6"/>
+        <text x="472" y="78" font-family="'Outfit', sans-serif" font-size="13.5" fill="#14171e">kpi.ts</text>
+        <rect x="664" y="58" width="196" height="30" rx="7" fill="#ffffff" stroke="#e9e3d6"/>
+        <text x="682" y="78" font-family="'Outfit', sans-serif" font-size="13.5" fill="#14171e">server-time.ts</text>
+
+        <rect x="12" y="118" width="876" height="76" rx="12" fill="#ffffff" stroke="#e9e3d6"/>
+        <text x="34" y="146" font-family="'JetBrains Mono', monospace" font-size="11.5" fill="#7c7a72" letter-spacing="1.2">CAPA 2 · TIPOS Y CONTRATO — la forma de la base de datos, en un solo sitio</text>
+        <rect x="34" y="158" width="400" height="26" rx="7" fill="#fbfaf7" stroke="#e9e3d6"/>
+        <text x="50" y="176" font-family="'Outfit', sans-serif" font-size="13" fill="#14171e">database.types.ts — 12 tablas, Insert y Update con RLS</text>
+        <rect x="448" y="158" width="412" height="26" rx="7" fill="#fbfaf7" stroke="#e9e3d6"/>
+        <text x="464" y="176" font-family="'Outfit', sans-serif" font-size="13" fill="#14171e">workspace-context.ts — tenant y rol del usuario</text>
+
+        <rect x="12" y="212" width="876" height="104" rx="12" fill="#2f6f5e"/>
+        <text x="34" y="240" font-family="'JetBrains Mono', monospace" font-size="11.5" fill="#cfe3dc" letter-spacing="1.2">CAPA 3 · ESQUEMA Y AISLAMIENTO — PostgreSQL decide, el frontend no</text>
+        <rect x="34" y="254" width="250" height="44" rx="8" fill="#ffffff" fill-opacity="0.12" stroke="#ffffff" stroke-opacity="0.25"/>
+        <text x="50" y="273" font-family="'Outfit', sans-serif" font-size="13.5" fill="#ffffff">RLS por cartera</text>
+        <text x="50" y="290" font-family="'JetBrains Mono', monospace" font-size="11" fill="#cfe3dc">owner_user_id = auth.uid()</text>
+        <rect x="300" y="254" width="250" height="44" rx="8" fill="#ffffff" fill-opacity="0.12" stroke="#ffffff" stroke-opacity="0.25"/>
+        <text x="316" y="273" font-family="'Outfit', sans-serif" font-size="13.5" fill="#ffffff">Etapas por vertical</text>
+        <text x="316" y="290" font-family="'JetBrains Mono', monospace" font-size="11" fill="#cfe3dc">pipeline_stages</text>
+        <rect x="566" y="254" width="294" height="44" rx="8" fill="#ffffff" fill-opacity="0.12" stroke="#ffffff" stroke-opacity="0.25"/>
+        <text x="582" y="273" font-family="'Outfit', sans-serif" font-size="13.5" fill="#ffffff">Historial inmutable</text>
+        <text x="582" y="290" font-family="'JetBrains Mono', monospace" font-size="11" fill="#cfe3dc">lead_stage_history + trigger</text>
+
+        <path d="M450 100 L450 116" stroke="#7c7a72" stroke-width="1.6" marker-end="url(#arrow)"/>
+        <path d="M450 194 L450 210" stroke="#7c7a72" stroke-width="1.6" marker-end="url(#arrow)"/>
+      </svg>
+      <figcaption>
+        La regla que sostiene el diseño: la capa 1 no sabe que existe la capa 3. Eso permite probar
+        las reglas de negocio y las de privacidad por separado, y saber exactamente en cuál se ha
+        roto algo.
+      </figcaption>
+    </figure>
+  </section>
+
+  <section>
+    <div class="s-head">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+      <h2>Cómo se aísla una cartera</h2>
+    </div>
+    <p class="s-sub">
+      Una consulta a la API de Supabase no pasa por el frontend: llega a PostgreSQL y la política
+      decide. Un socio no ve los leads de su patrocinador ni de sus niveles inferiores, y el
+      propietario tampoco ve las carteras de los socios: ve la estructura y los agregados.
+    </p>
+
+    <figure class="figure">
+      <svg viewBox="0 0 900 288" role="img" aria-label="Diagrama del mecanismo de aislamiento de carteras">
+        <defs>
+          <marker id="arrow2" markerWidth="9" markerHeight="9" refX="7" refY="4.5" orient="auto">
+            <path d="M0 0 L9 4.5 L0 9 z" fill="#7c7a72"/>
+          </marker>
+        </defs>
+
+        <rect x="10" y="16" width="176" height="76" rx="12" fill="#ffffff" stroke="#e9e3d6"/>
+        <text x="28" y="44" font-family="'Outfit', sans-serif" font-size="14" fill="#14171e">Consulta directa</text>
+        <text x="28" y="64" font-family="'JetBrains Mono', monospace" font-size="11" fill="#7c7a72">POST /rest/v1/leads</text>
+        <text x="28" y="80" font-family="'JetBrains Mono', monospace" font-size="11" fill="#7c7a72">o la API de Supabase</text>
+
+        <path d="M186 54 L238 54" stroke="#7c7a72" stroke-width="1.6" marker-end="url(#arrow2)"/>
+
+        <rect x="240" y="16" width="196" height="76" rx="12" fill="#fbfaf7" stroke="#e9e3d6"/>
+        <text x="258" y="44" font-family="'Outfit', sans-serif" font-size="14" fill="#14171e">Política RLS</text>
+        <text x="258" y="64" font-family="'JetBrains Mono', monospace" font-size="11" fill="#7c7a72">owns_portfolio_in_</text>
+        <text x="258" y="80" font-family="'JetBrains Mono', monospace" font-size="11" fill="#7c7a72">workspace(owner, ws)</text>
+
+        <path d="M436 54 L488 54" stroke="#7c7a72" stroke-width="1.6" marker-end="url(#arrow2)"/>
+
+        <rect x="490" y="8" width="400" height="92" rx="12" fill="#2f6f5e"/>
+        <text x="510" y="34" font-family="'Outfit', sans-serif" font-size="14" fill="#ffffff">Dos condiciones, ambas necesarias</text>
+        <text x="510" y="58" font-family="'JetBrains Mono', monospace" font-size="11.5" fill="#cfe3dc">1 · owner_user_id = auth.uid()</text>
+        <text x="510" y="78" font-family="'JetBrains Mono', monospace" font-size="11.5" fill="#cfe3dc">2 · is_workspace_member(workspace_id)</text>
+
+        <path d="M690 100 L690 132" stroke="#7c7a72" stroke-width="1.6" marker-end="url(#arrow2)"/>
+
+        <rect x="490" y="134" width="190" height="60" rx="12" fill="#ffffff" stroke="rgba(47,111,94,0.35)"/>
+        <text x="508" y="160" font-family="'Outfit', sans-serif" font-size="14" fill="#14171e">Se cumple</text>
+        <text x="508" y="180" font-family="'Outfit', sans-serif" font-size="12.5" fill="#3a4256">la fila se devuelve</text>
+
+        <rect x="700" y="134" width="190" height="60" rx="12" fill="#ffffff" stroke="rgba(176,99,103,0.35)"/>
+        <text x="718" y="160" font-family="'Outfit', sans-serif" font-size="14" fill="#14171e">No se cumple</text>
+        <text x="718" y="180" font-family="'Outfit', sans-serif" font-size="12.5" fill="#3a4256">cero filas, sin error</text>
+
+        <rect x="10" y="134" width="440" height="60" rx="12" fill="#fbfaf7" stroke="#e9e3d6"/>
+        <text x="28" y="160" font-family="'Outfit', sans-serif" font-size="13.5" fill="#14171e">El patrocinio nunca concede acceso</text>
+        <text x="28" y="180" font-family="'Outfit', sans-serif" font-size="12.5" fill="#3a4256">La jerarquía no aparece en ninguna condición de la política</text>
+
+        <rect x="10" y="216" width="880" height="60" rx="12" fill="#ffffff" stroke="#e9e3d6"/>
+        <text x="28" y="242" font-family="'Outfit', sans-serif" font-size="13.5" fill="#14171e">Lo que el propietario sí ve de la red de socios</text>
+        <text x="28" y="262" font-family="'JetBrains Mono', monospace" font-size="11.5" fill="#7c7a72">estructura (niveles, patrocinador, estado) + agregados con umbral k = 5 y supresión complementaria</text>
+      </svg>
+      <figcaption>
+        La segunda condición se añadió en esta entrega. Antes bastaba con ser el titular: un usuario
+        que saliera de la organización conservaba el acceso a las filas que titulaba. Ahora el
+        aislamiento depende de la cartera y del tenant a la vez.
+      </figcaption>
+    </figure>
+  </section>
+
+  <section>
+    <div class="s-head">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 9v4"/><path d="M12 17h.01"/><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/></svg>
+      <h2>Defectos que las pruebas destaparon</h2>
+    </div>
+    <p class="s-sub">
+      Siete fallos reales encontrados al escribir las pruebas, ninguno hipotético. Cuatro estaban en
+      el código heredado y tres en el diseño que yo mismo acababa de escribir.
+    </p>
+
+    <table>
+      <thead>
+        <tr><th>Hallazgo</th><th>Dónde</th><th>Decisión aplicada</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>El tamaño del grupo no se comprobaba: un equipo de 2 personas publicaba su actividad intacta si el total era alto</td>
+          <td class="mono">portfolio.ts</td>
+          <td>k-anonimidad real: si el grupo tiene menos de <em>k</em> socios, la fila entera se oculta</td>
+        </tr>
+        <tr>
+          <td>Una única celda suprimida se deducía por resta al publicar el total</td>
+          <td class="mono">portfolio.ts</td>
+          <td>Supresión complementaria: se oculta también la celda más pequeña hasta que el residuo deje de ser derivable</td>
+        </tr>
+        <tr>
+          <td>La regla de coherencia de KPIs contradecía el catálogo: un conteo con numerador y sin denominador se marcaba como inválido</td>
+          <td class="mono">kpi.ts</td>
+          <td>Se redefine la regla: el numerador es obligatorio, el denominador solo en tasas</td>
+        </tr>
+        <tr>
+          <td>La función de reinicio del workspace no borraba leads ni calendario: quedaban leads huérfanos sin persona</td>
+          <td class="mono">20261126040000</td>
+          <td>Migración que redefine la función e incluye las tablas nuevas</td>
+        </tr>
+        <tr>
+          <td>Las inserciones no aportaban <code>owner_user_id</code>, que la base de datos exige: habrían fallado en producción</td>
+          <td class="mono">6 acciones de servidor</td>
+          <td>Cada alta registra a su titular; el typecheck lo hace imposible de olvidar</td>
+        </tr>
+        <tr>
+          <td>El botón de ejecutar y descartar una recomendación NBA llamaba a un RPC inexistente</td>
+          <td class="mono">base de datos</td>
+          <td>Migración que crea el RPC y lo tipa en <code>database.types.ts</code></td>
+        </tr>
+        <tr>
+          <td>Las políticas de lectura no exigían seguir siendo miembro del workspace</td>
+          <td class="mono">RLS</td>
+          <td>Función <code>owns_portfolio_in_workspace</code>: titularidad y tenant, siempre juntos</td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section>
+    <div class="s-head">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg>
+      <h2>Ficheros de esta entrega</h2>
+    </div>
+    <p class="s-sub">Todo lo nuevo o modificado, con su propósito. Las rutas son relativas a la raíz
+    del proyecto.</p>
+
+    <table>
+      <thead>
+        <tr><th>Ruta</th><th>Propósito</th></tr>
+      </thead>
+      <tbody>
+        <tr><td class="mono">src/lib/domain/portfolio.ts</td><td>Árbol de socios, niveles, descendientes y control de difusión de información estadística</td></tr>
+        <tr><td class="mono">src/lib/domain/leads.ts</td><td>Cualificación, progresión de estados y detección de duplicados</td></tr>
+        <tr><td class="mono">src/lib/domain/kpi.ts</td><td>Catálogo de 20 indicadores con fórmula, numerador, denominador, periodo y fuente</td></tr>
+        <tr><td class="mono">src/lib/domain/*.test.ts</td><td>36 pruebas de dominio, sin base de datos</td></tr>
+        <tr><td class="mono">supabase/migrations/20261126010000</td><td>Concilia la deriva de esquema: invitaciones, roles y RPC de aceptación</td></tr>
+        <tr><td class="mono">supabase/migrations/20261126020000</td><td>Crea el RPC de transición de recomendaciones NBA que faltaba</td></tr>
+        <tr><td class="mono">supabase/migrations/20261126030000</td><td>Núcleo de privacidad: titularidad de cartera, tabla leads, etapas por vertical y RLS</td></tr>
+        <tr><td class="mono">supabase/migrations/20261126040000</td><td>Reinicio de workspace que también limpia leads e historial</td></tr>
+        <tr><td class="mono">src/lib/supabase/database.types.ts</td><td>Tipos de 12 tablas con la titularidad y el identificador de lead</td></tr>
+        <tr><td class="mono">scripts/check_migrations.py</td><td>Verificador estático del SQL, con autocomprobación propia</td></tr>
+        <tr><td class="mono">README.md</td><td>Estado real del proyecto; el anterior afirmaba que no estaba conectado a Supabase</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section>
+    <div class="s-head">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>
+      <h2>Qué queda pendiente</h2>
+    </div>
+
+    <div class="callout">
+      <strong>Bloqueo único: la clave de servidor no es válida</strong>
+      <p>
+        La <code>SUPABASE_SECRET_KEY</code> del entorno devuelve <span class="mono">401 Invalid API key</span>
+        con todos los encabezados probados, así que no se pueden aplicar migraciones ni comprobar qué
+        migraciones están realmente en el servidor. Las cuatro migraciones nuevas están escritas y
+        revisadas estáticamente, pero no se han ejecutado. Para desbloquearlo basta con generar una
+        clave nueva en el panel de Supabase y colocarla en
+        <span class="mono">.env.local</span>.
+      </p>
+    </div>
+
+    <div class="grid2" style="margin-top:26px">
+      <div>
+        <h3 style="font-size:13px;font-family:'JetBrains Mono',monospace;letter-spacing:0.1em;text-transform:uppercase;color:var(--muted);margin:0 0 16px">
+          En el siguiente ciclo
+        </h3>
+        <ol class="timeline">
+          <li>
+            <strong>Aplicar las cuatro migraciones</strong>
+            <p>Por el SQL Editor del panel, en orden, y comprobar que no devuelven error.</p>
+          </li>
+          <li>
+            <strong>Verificar el aislamiento en vivo</strong>
+            <p>Las 8 pruebas críticas del pliego, con tres usuarios en una jerarquía de tres niveles.</p>
+          </li>
+          <li class="blocked">
+            <strong>Construir la vista Mi Red</strong>
+            <p>Estructura de socios con los agregados ya protegidos por el umbral.</p>
+          </li>
+          <li class="blocked">
+            <strong>CRUD de leads sobre el esquema nuevo</strong>
+            <p>Primera entidad que escribe en la columna de titularidad.</p>
+          </li>
+        </ol>
+      </div>
+      <div>
+        <h3 style="font-size:13px;font-family:'JetBrains Mono',monospace;letter-spacing:0.1em;text-transform:uppercase;color:var(--muted);margin:0 0 16px">
+          Lo que no se ha hecho todavía
+        </h3>
+        <table>
+          <tbody>
+            <tr><td>Vertical de servicios esenciales</td><td><span class="tag note">Fase 2</span></td></tr>
+            <tr><td>Vertical de redes y socios en base de datos</td><td><span class="tag note">Fase 3</span></td></tr>
+            <tr><td>Analítica avanzada e IA</td><td><span class="tag note">Fase 4</span></td></tr>
+            <tr><td>Multiempresa, roles y facturación</td><td><span class="tag note">Fase 5</span></td></tr>
+            <tr><td>Biblioteca de objeciones y guiones</td><td><span class="tag note">Fase 1</span></td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <footer>
+    <span>NEXUS NETWORK CRM · Fase 1 · Documento de entrega</span>
+    <span class="mono">Verificaciones ejecutadas el 26 de noviembre de 2026</span>
+  </footer>
+
+</div>
+</body>
+</html>
