@@ -57,6 +57,15 @@ DEFINE_RE = re.compile(
     r"create\s+(or\s+replace\s+)?function\s+(private|public)\.(\w+)", re.IGNORECASE
 )
 CALL_RE = re.compile(r"\b(private|public)\.(\w+)\s*\(")
+TABLE_RE = re.compile(
+    r"create\s+table\s+(?:if\s+not\s+exists\s+)?(?:(public|private)\.)?(\w+)",
+    re.IGNORECASE,
+)
+# Una funcion que se esta retirando no es una llamada: "drop function if exists
+# private.x()" no debe contar como uso sin definicion.
+DROP_FUNCTION_RE = re.compile(
+    r"drop\s+function\s+(?:if\s+exists\s+)?(?:private|public)\.\w+\s*\(\s*\)", re.IGNORECASE
+)
 RLS_RE = re.compile(
     r"alter\s+table\s+(?:public\.)?(\w+)\s+enable\s+row\s+level\s+security",
     re.IGNORECASE,
@@ -81,13 +90,25 @@ def check_definitions(files):
     return defined
 
 
-def check_calls(files, defined):
+def check_tables(files):
+    """Tablas declaradas: no son llamadas a funciones."""
+    tables = set()
+    for path in files:
+        for scope, table in TABLE_RE.findall(read(path)):
+            tables.add("%s.%s" % (scope.lower(), table.lower()))
+    return tables
+
+
+def check_calls(files, defined, tables):
     problems = []
     for path in files:
-        content = read(path)
+        content = DROP_FUNCTION_RE.sub(" ", read(path))
         for scope, func in CALL_RE.findall(content):
             key = "%s.%s" % (scope.lower(), func.lower())
             if key in defined:
+                continue
+            # "insert into private.tabla (...)" no es una llamada.
+            if key in tables:
                 continue
             # Funciones del servidor de Postgres que no definimos nosotros.
             if scope.lower() == "public":
@@ -152,12 +173,14 @@ def main():
         errors.extend(check_dollar_quotes(os.path.basename(path), read(path)))
 
     defined = check_definitions(files)
-    errors.extend(check_calls(files, defined))
+    tables = check_tables(files)
+    errors.extend(check_calls(files, defined, tables))
     errors.extend(check_rls(files))
     errors.extend(check_security_definer(files))
 
     print("Ficheros SQL analizados: %d" % len(files))
     print("Funciones definidas: %d" % len(defined))
+    print("Tablas declaradas: %d" % len(tables))
 
     if errors:
         print("\nProblemas detectados (%d):" % len(errors))

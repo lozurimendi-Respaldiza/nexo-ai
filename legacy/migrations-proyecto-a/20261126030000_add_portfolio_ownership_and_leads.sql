@@ -183,43 +183,82 @@ create index if not exists pipeline_stages_workspace_vertical_idx
   on public.pipeline_stages (workspace_id, vertical, position);
 
 -- Etapas por defecto del núcleo comercial.
-insert into public.pipeline_stages
-  (workspace_id, vertical, stage_key, name, position, is_won, is_lost)
-select
-  w.id,
-  v.vertical,
-  v.stage_key,
-  v.name,
-  v.position,
-  v.is_won,
-  v.is_lost
-from public.workspaces w
-cross join (
-  values
-    ('essential_services', 'new',             'Nuevo',                  1, false, false),
-    ('essential_services', 'contacted',       'Contactado',             2, false, false),
-    ('essential_services', 'conversation',    'Conversación iniciada',  3, false, false),
-    ('essential_services', 'qualified',       'Cualificado',            4, false, false),
-    ('essential_services', 'meeting_proposed','Reunión propuesta',      5, false, false),
-    ('essential_services', 'meeting_booked',  'Reunión agendada',       6, false, false),
-    ('essential_services', 'meeting_held',    'Reunión realizada',      7, false, false),
-    ('essential_services', 'presentation',    'Presentación realizada', 8, false, false),
-    ('essential_services', 'decision',        'En decisión',            9, false, false),
-    ('essential_services', 'won',             'Convertido',            10, true,  false),
-    ('essential_services', 'lost',            'Perdido',               11, false, true),
-    ('direct_sales',       'new',             'Nuevo',                  1, false, false),
-    ('direct_sales',       'contacted',       'Contactado',             2, false, false),
-    ('direct_sales',       'conversation',    'Conversación iniciada',  3, false, false),
-    ('direct_sales',       'qualified',       'Cualificado',            4, false, false),
-    ('direct_sales',       'meeting_proposed','Reunión propuesta',      5, false, false),
-    ('direct_sales',       'meeting_booked',  'Reunión agendada',       6, false, false),
-    ('direct_sales',       'meeting_held',    'Reunión realizada',      7, false, false),
-    ('direct_sales',       'presentation',    'Presentación realizada', 8, false, false),
-    ('direct_sales',       'decision',        'En decisión',            9, false, false),
-    ('direct_sales',       'won',             'Convertido',            10, true,  false),
-    ('direct_sales',       'lost',            'Perdido',               11, false, true)
-) as v(vertical, stage_key, name, position, is_won, is_lost)
-on conflict (workspace_id, vertical, stage_key) do nothing;
+--
+-- Se siembran por workspace. La lógica vive en una función reutilizable y se
+-- dispara tambien al crear un workspace: sembrarlas solo durante esta
+-- migracion dejaba sin pipeline a todo workspace creado despues, lo que
+-- haria imposible asignar stage_id a sus leads.
+create or replace function private.seed_default_stages(_workspace_id uuid)
+returns void
+language sql
+security definer
+set search_path = ''
+as $function$
+  insert into public.pipeline_stages
+    (workspace_id, vertical, stage_key, name, position, is_won, is_lost)
+  select
+    _workspace_id,
+    v.vertical,
+    v.stage_key,
+    v.name,
+    v.position,
+    v.is_won,
+    v.is_lost
+  from (
+    values
+      ('essential_services', 'new',             'Nuevo',                  1, false, false),
+      ('essential_services', 'contacted',       'Contactado',             2, false, false),
+      ('essential_services', 'conversation',    'Conversación iniciada',  3, false, false),
+      ('essential_services', 'qualified',       'Cualificado',            4, false, false),
+      ('essential_services', 'meeting_proposed','Reunión propuesta',      5, false, false),
+      ('essential_services', 'meeting_booked',  'Reunión agendada',       6, false, false),
+      ('essential_services', 'meeting_held',    'Reunión realizada',      7, false, false),
+      ('essential_services', 'presentation',    'Presentación realizada', 8, false, false),
+      ('essential_services', 'decision',        'En decisión',            9, false, false),
+      ('essential_services', 'won',             'Convertido',            10, true,  false),
+      ('essential_services', 'lost',            'Perdido',               11, false, true),
+      ('direct_sales',       'new',             'Nuevo',                  1, false, false),
+      ('direct_sales',       'contacted',       'Contactado',             2, false, false),
+      ('direct_sales',       'conversation',    'Conversación iniciada',  3, false, false),
+      ('direct_sales',       'qualified',       'Cualificado',            4, false, false),
+      ('direct_sales',       'meeting_proposed','Reunión propuesta',      5, false, false),
+      ('direct_sales',       'meeting_booked',  'Reunión agendada',       6, false, false),
+      ('direct_sales',       'meeting_held',    'Reunión realizada',      7, false, false),
+      ('direct_sales',       'presentation',    'Presentación realizada', 8, false, false),
+      ('direct_sales',       'decision',        'En decisión',            9, false, false),
+      ('direct_sales',       'won',             'Convertido',            10, true,  false),
+      ('direct_sales',       'lost',            'Perdido',               11, false, true)
+  ) as v(vertical, stage_key, name, position, is_won, is_lost)
+  on conflict (workspace_id, vertical, stage_key) do nothing;
+$function$;
+
+revoke all on function private.seed_default_stages(uuid) from public;
+revoke all on function private.seed_default_stages(uuid) from anon;
+
+-- Trigger de alta: todo workspace nuevo recibe su pipeline completo.
+create or replace function private.on_workspace_created()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $function$
+begin
+  perform private.seed_default_stages(new.id);
+  return new;
+end;
+$function$;
+
+revoke all on function private.on_workspace_created() from public;
+revoke all on function private.on_workspace_created() from anon;
+
+drop trigger if exists "seed default stages on workspace creation" on public.workspaces;
+create trigger "seed default stages on workspace creation"
+  after insert on public.workspaces
+  for each row
+  execute function private.on_workspace_created();
+
+-- Sembrado de los workspaces que ya existian.
+select private.seed_default_stages(w.id) from public.workspaces as w;
 
 -- ===========================================================================
 -- 4. Leads: entidad comercial sobre la persona ya registrada

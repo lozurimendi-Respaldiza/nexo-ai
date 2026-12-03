@@ -38,10 +38,29 @@ def main():
 
     files = [broken_path]
     defined = chk.check_definitions(files)
+    tables = chk.check_tables(files)
 
-    calls = chk.check_calls(files, defined)
+    calls = chk.check_calls(files, defined, tables)
     if not any("private.ghost" in problem for problem in calls):
         failures.append("no detecta llamadas a funciones no definidas")
+
+    # Una referencia a una tabla no es una llamada a funcion: no debe alertar.
+    table_path = os.path.join(tmp, "20260101000001_tabla.sql")
+    with io.open(table_path, "w", encoding="utf-8") as handle:
+        handle.write(
+            "create table private.cajon (id uuid);\n"
+            "insert into private.cajon (id) values ('x');\n"
+            "drop function if exists private.cajon() cascade;\n"
+        )
+    table_files = [table_path]
+    table_defined = chk.check_definitions(table_files)
+    table_tables = chk.check_tables(table_files)
+    table_calls = chk.check_calls(table_files, table_defined, table_tables)
+    if table_calls:
+        failures.append(
+            "confunde referencias a tablas o 'drop function' con llamadas: %s"
+            % "; ".join(table_calls)
+        )
 
     rls = chk.check_rls(files)
     if not any("leads" in problem for problem in rls):
@@ -60,7 +79,9 @@ def main():
     repo_errors = []
     for path in repo_files:
         repo_errors.extend(chk.check_dollar_quotes(os.path.basename(path), chk.read(path)))
-    repo_errors.extend(chk.check_calls(repo_files, chk.check_definitions(repo_files)))
+    repo_errors.extend(
+        chk.check_calls(repo_files, chk.check_definitions(repo_files), chk.check_tables(repo_files))
+    )
     repo_errors.extend(chk.check_rls(repo_files))
     repo_errors.extend(chk.check_security_definer(repo_files))
 

@@ -1,1094 +1,1391 @@
 -- ===========================================================================
--- NEXUS NETWORK CRM · Aplicacion de las migraciones de la Fase 1
+-- NEXUS NETWORK CRM · Aplicacion del esquema canonico (proyecto B)
 --
--- Este fichero es la concatenacion, en orden, de las cuatro migraciones
--- pendientes. Se genera con:
+-- Este fichero es la concatenacion, en orden, de las migraciones vigentes.
+-- Se genera con:
 --     python scripts/build_apply_all.py
 --
 -- COMO APLICARLO (una unica vez):
---   1. Panel de Supabase > SQL Editor > New query.
+--   1. Panel de Supabase > proyecto nexus-network-crm > SQL Editor > New query.
 --   2. Pegar este contenido entero.
 --   3. Run.
 --   4. Comprobar que la consulta termina sin error y que aparece
 --      "Success. No rows returned".
 --
--- Es idempotente: se puede volver a ejecutar sin romper nada. Aun asi, tras
+-- Es idempotente: la primera migracion reinicia el esquema publico, de modo
+-- que se puede volver a ejecutar sin dejar el esquema a medias. Aun asi, tras
 -- aplicarlo conviene verificar con:
---     node scripts/verify_schema_public.mjs
+--     node scripts/verify_privacy_b.mjs
 --
--- PROYECTO: tzggnlbpyuqfrukbpwuk
+-- ATENCION: el reinicio borra los datos de negocio del esquema publico.
+--
+-- PROYECTO: ilnmpnmynuffbakviaia
 -- ===========================================================================
 
 
 
 -- ===========================================================================
--- ORIGEN: supabase/migrations/20261126010000_reconcile_schema_drift.sql
+-- ORIGEN: supabase/migrations/20261203090000_reset_proyecto_b.sql
 -- ===========================================================================
 
--- NEXUS NETWORK CRM
--- Reconciliación de deriva de esquema.
+-- ===========================================================================
+-- NEXUS NETWORK CRM · 20261203090000_reset_proyecto_b.sql
 --
--- Contexto: las siguientes piezas se aplicaban manualmente desde el editor SQL
--- de Supabase y vivían fuera de supabase/migrations/, por lo que no estaban
--- versionadas ni replicables. Este archivo las consolida como migración
--- idempotente, sin alterar el comportamiento ya en producción.
+-- Reinicia el esquema publico del proyecto B (ilnmpnmynuffbakviaia) para
+-- dejar un unico modelo: RED DE SOCIOS con carteras privadas.
 --
--- Piezas consolidadas:
---   * database/workspace-members-management.sql
---   * database/accept-workspace-invitation-atomic.sql
---   * database/security-hardening.sql
+-- Motivo del reinicio: el esquema anterior mezclaba dos modelos incompatibles
+-- (workspaces multi-tenant heredados de la plantilla "nexo-ai" y entidades de
+-- red de socios) y carecia de la entidad comercial "leads", del historico de
+-- etapas, de los equipos, del registro de supresiones y de la auditoria.
+--
+-- Que se conserva a proposito:
+--   - auth.users y su contenido (el propietario ya registrado NO se toca).
+--   - El email del propietario ya autorizado, que pasa de
+--     private.allowed_owner_emails a private.account_registry con rol 'owner'.
+--
+-- Que se elimina:
+--   - Todas las tablas, funciones, tipos y politicas del modelo anterior.
+--   - El trigger que impedia crear un segundo usuario de autenticacion
+--     (private.guard_single_owner_auth_user). Se sustituye por un registro de
+--     cuentas con lista blanca, que sigue impidiendo el alta publica pero
+--     permite dar de alta a socios con login (necesario para probar la
+--     privacidad entre niveles de la red).
+--
+-- La base de datos queda vacia de datos de negocio: solo sobrevive el
+-- propietario y su perfil, que se recrea en la migracion de siembra.
+-- ===========================================================================
 
 -- ---------------------------------------------------------------------------
--- 1. Invitaciones a espacios de trabajo
+-- 1. Retirar los triggers antiguos sobre auth.users
 -- ---------------------------------------------------------------------------
-
-create table if not exists public.workspace_invitations (
-  id uuid primary key default gen_random_uuid(),
-  workspace_id uuid not null references public.workspaces(id) on delete cascade,
-  email text not null check (char_length(trim(email)) between 3 and 254),
-  role text not null check (role in ('admin', 'member')),
-  invited_by uuid not null references auth.users(id),
-  status text not null default 'pending' check (status in ('pending', 'accepted', 'revoked', 'expired')),
-  expires_at timestamptz not null,
-  accepted_at timestamptz,
-  accepted_user_id uuid references auth.users(id),
-  created_at timestamptz not null default now()
-);
-
-create index if not exists workspace_invitations_workspace_status_idx
-  on public.workspace_invitations (workspace_id, status, created_at desc);
-
-create unique index if not exists workspace_invitations_one_pending_email_idx
-  on public.workspace_invitations (workspace_id, lower(email))
-  where status = 'pending';
-
-alter table public.workspace_invitations enable row level security;
-revoke all on table public.workspace_invitations from anon, authenticated;
-grant all on table public.workspace_invitations to service_role;
+drop trigger if exists guard_single_owner_auth_user on auth.users;
+drop trigger if exists auth_user_profile_created on auth.users;
+drop trigger if exists guard_account_signup on auth.users;
 
 -- ---------------------------------------------------------------------------
--- 2. Gestión de roles de miembros
--- ---------------------------------------------------------------------------
-
-drop policy if exists "workspace owners can update member roles" on public.workspace_members;
-create policy "workspace owners can update member roles"
-  on public.workspace_members
-  for update
-  to authenticated
-  using (
-    user_id <> (select auth.uid())
-    and role in ('admin', 'member')
-    and (select private.has_workspace_role(workspace_id, array['owner']::text[]))
-  )
-  with check (
-    user_id <> (select auth.uid())
-    and role in ('admin', 'member')
-    and (select private.has_workspace_role(workspace_id, array['owner']::text[]))
-  );
-
--- Limita las columnas que un usuario autenticado puede actualizar.
-revoke update on table public.workspace_members from authenticated;
-grant update (role) on table public.workspace_members to authenticated;
-
--- ---------------------------------------------------------------------------
--- 3. Aceptación atómica de invitaciones
--- ---------------------------------------------------------------------------
-
-create or replace function private.accept_workspace_invitation_internal(
-  p_invitation_id uuid
-)
-returns text
-language plpgsql
-security definer
-set search_path = ''
-as $function$
-declare
-  v_user_id uuid := auth.uid();
-  v_user_email text;
-  v_email_confirmed_at timestamptz;
-  v_invitation public.workspace_invitations%rowtype;
-  v_inviter_role text;
-begin
-  if v_user_id is null then
-    return 'unauthenticated';
-  end if;
-
-  -- Serializa las aceptaciones simultáneas del mismo usuario, incluso
-  -- si proceden de invitaciones distintas a workspaces diferentes.
-  perform pg_catalog.pg_advisory_xact_lock(
-    pg_catalog.hashtextextended(p_user_id::text, 0)
-  );
-
-  select lower(u.email), u.email_confirmed_at
-    into v_user_email, v_email_confirmed_at
-  from auth.users as u
-  where u.id = v_user_id;
-
-  if v_user_email is null or v_email_confirmed_at is null then
-    return 'email_unconfirmed';
-  end if;
-
-  select wi.*
-    into v_invitation
-  from public.workspace_invitations as wi
-  where wi.id = p_invitation_id
-  for update;
-
-  if not found then
-    return 'not_found';
-  end if;
-
-  if lower(btrim(v_invitation.email)) <> v_user_email then
-    return 'email_mismatch';
-  end if;
-
-  if v_invitation.status = 'accepted'
-     and v_invitation.accepted_user_id = v_user_id
-     and exists (
-       select 1
-       from public.workspace_members as wm
-       where wm.workspace_id = v_invitation.workspace_id
-         and wm.user_id = v_user_id
-     ) then
-    return 'already_accepted';
-  end if;
-
-  if v_invitation.status <> 'pending' then
-    return 'not_pending';
-  end if;
-
-  if v_invitation.expires_at <= pg_catalog.now() then
-    update public.workspace_invitations
-       set status = 'expired'
-     where id = p_invitation.id
-       and status = 'pending';
-    return 'expired';
-  end if;
-
-  -- El invitador debe conservar sus permisos al aceptar la invitación.
-  select wm.role
-    into v_inviter_role
-  from public.workspace_members as wm
-  where wm.workspace_id = v_invitation.workspace_id
-    and wm.user_id = v_invitation.invited_by
-  for share;
-
-  if v_inviter_role is null
-     or v_inviter_role not in ('owner', 'admin') then
-    return 'inviter_unauthorized';
-  end if;
-
-  if v_invitation.role = 'admin' and v_inviter_role <> 'owner' then
-    return 'inviter_unauthorized';
-  end if;
-
-  -- NEXUS AI todavía admite un único workspace por usuario.
-  -- La Fase 5 sustituirá esta regla por pertenencia múltiple por workspace.
-  if exists (
-    select 1
-    from public.workspace_members as wm
-    where wm.user_id = v_user_id
-      and wm.workspace_id <> v_invitation.workspace_id
-  ) then
-    return 'already_in_other_workspace';
-  end if;
-
-  insert into public.workspace_members (
-    workspace_id,
-    user_id,
-    role
-  )
-  values (
-    v_invitation.workspace_id,
-    v_user_id,
-    v_invitation.role
-  )
-  on conflict (workspace_id, user_id) do nothing;
-
-  update public.workspace_invitations
-     set status = 'accepted',
-         accepted_at = pg_catalog.now(),
-         accepted_user_id = v_user_id
-   where id = p_invitation.id
-     and status = 'pending';
-
-  if not found then
-    -- El error provoca rollback de la inserción de membership.
-    raise exception 'No se pudo consumir la invitación pendiente.';
-  end if;
-
-  return 'accepted';
-end;
-$function$;
-
-revoke all on function private.accept_workspace_invitation_internal(uuid) from public;
-revoke all on function private.accept_workspace_invitation_internal(uuid) from anon;
-grant execute on function private.accept_workspace_invitation_internal(uuid) to authenticated;
-
-create or replace function public.accept_workspace_invitation(
-  p_invitation_id uuid
-)
-returns text
-language sql
-security invoker
-set search_path = ''
-as $function$
-  select private.accept_workspace_invitation_internal(
-    p_invitation_id
-  );
-$function$;
-
-revoke all on function public.accept_workspace_invitation(uuid) from public;
-revoke all on function public.accept_workspace_invitation(uuid) from anon;
-grant execute on function public.accept_workspace_invitation(uuid) to authenticated;
-
--- ---------------------------------------------------------------------------
--- 4. Endurecimiento de privilegios
--- RLS no protege frente a TRUNCATE. La app no necesita este privilegio.
--- ---------------------------------------------------------------------------
-
-revoke truncate on all tables in schema public from anon, authenticated;
-
-notify pgrst, 'reload schema';
-
-
--- ===========================================================================
--- ORIGEN: supabase/migrations/20261126020000_add_nba_recommendation_transition.sql
--- ===========================================================================
-
--- NEXUS NETWORK CRM
--- Función de transición de recomendaciones Next Best Action.
+-- 2. Retirar TODAS las tablas de negocio (modelo anterior y modelo v2)
 --
--- Incidencia detectada en la Fase 0: la aplicación invoca el endpoint
--- PostgREST "transition_nba_recommendation_event" para ejecutar o descartar
--- una recomendación, pero esa función no existía en el esquema. Los botones
--- "Ejecutar" y "Descartar" fallaban en tiempo de ejecución.
+-- El listado es exhaustivo a proposito: la migracion de reinicio tiene que
+-- poder ejecutarse sobre cualquier estado previo (esquema heredado, esquema
+-- v2 ya aplicado o aplicacion parcial) y dejar siempre la misma base.
+-- ---------------------------------------------------------------------------
+drop table if exists public.calendar_events cascade;
+drop table if exists public.activities cascade;
+drop table if exists public.opportunities cascade;
+drop table if exists public.network_metrics cascade;
+drop table if exists public.pipeline_stages cascade;
+drop table if exists public.contacts cascade;
+drop table if exists public.leads cascade;
+drop table if exists public.lead_stage_history cascade;
+drop table if exists public.suppression_records cascade;
+drop table if exists public.audit_logs cascade;
+drop table if exists public.teams cascade;
+drop table if exists public.partners cascade;
+drop table if exists public.profiles cascade;
+
+-- ---------------------------------------------------------------------------
+-- 3. Retirar funciones y tipos del modelo anterior
+-- ---------------------------------------------------------------------------
+drop function if exists private.prevent_partner_cycle() cascade;
+drop function if exists private.set_updated_at() cascade;
+drop function if exists private.handle_new_auth_user() cascade;
+drop function if exists private.guard_single_owner_auth_user() cascade;
+drop function if exists private.guard_account_signup() cascade;
+drop function if exists private.visible_partner_ids(uuid) cascade;
+drop function if exists private.owned_partner_ids(uuid) cascade;
+drop function if exists private.deny_mutation() cascade;
+drop function if exists private.log_lead_stage_change() cascade;
+drop function if exists private.check_record_scope() cascade;
+
+drop type if exists public.service_vertical cascade;
+drop type if exists public.contact_status cascade;
+drop type if exists public.partner_status cascade;
+drop type if exists public.activity_type cascade;
+drop type if exists public.metric_source cascade;
+drop type if exists public.suppression_reason cascade;
+
+-- ---------------------------------------------------------------------------
+-- 4. Registro de cuentas con lista blanca
 --
--- Reglas de seguridad:
---   * SECURITY DEFINER con search_path fijo y vacío.
---   * El llamante debe ser miembro del espacio de trabajo del evento.
---   * Solo se permiten transiciones desde 'recommended'.
---   * Se registra quién actúa y cuándo, para poder auditar el seguimiento.
-
-create or replace function public.transition_nba_recommendation_event(
-  p_event_id uuid,
-  p_new_status text
-)
-returns text
-language plpgsql
-security definer
-set search_path = ''
-as $function$
-declare
-  v_user_id uuid := (select auth.uid());
-  v_workspace_id uuid;
-  v_current_status text;
-begin
-  if v_user_id is null then
-    return 'unauthenticated';
-  end if;
-
-  if p_event_id is null or p_new_status is null then
-    return 'invalid_parameters';
-  end if;
-
-  if p_new_status not in ('executed', 'dismissed') then
-    return 'invalid_status';
-  end if;
-
-  select e.workspace_id, e.status
-    into v_workspace_id, v_current_status
-  from public.nba_recommendation_events as e
-  where e.id = p_event_id
-  for update;
-
-  if not found then
-    return 'not_found';
-  end if;
-
-  -- El evento pertenece a un espacio de trabajo del que el llamante es miembro.
-  if not exists (
-    select 1
-    from public.workspace_members as wm
-    where wm.workspace_id = v_workspace_id
-      and wm.user_id = v_user_id
-  ) then
-    return 'not_authorized';
-  end if;
-
-  -- Una recomendación ya cerrada no vuelve a transicionar.
-  if v_current_status is distinct from 'recommended' then
-    return 'already_closed';
-  end if;
-
-  update public.nba_recommendation_events
-     set status = p_new_status,
-         acted_by = v_user_id,
-         acted_at = pg_catalog.now(),
-         updated_at = pg_catalog.now()
-   where id = p_event_id;
-
-  return 'ok';
-end;
-$function$;
-
-revoke all on function public.transition_nba_recommendation_event(uuid, text) from public;
-revoke all on function public.transition_nba_recommendation_event(uuid, text) from anon;
-grant execute on function public.transition_nba_recommendation_event(uuid, text) to authenticated;
-
-notify pgrst, 'reload schema';
-
-
--- ===========================================================================
--- ORIGEN: supabase/migrations/20261126030000_add_portfolio_ownership_and_leads.sql
--- ===========================================================================
-
--- NEXUS NETWORK CRM · Fase 1 · NÚCLEO CRM
--- Aislamiento por cartera (portfolio) y modelo multvertical de leads.
---
--- PROBLEMA QUE RESUELVE
--- Las políticas RLS actuales resuelven el acceso a nivel de espacio de trabajo:
--- cualquier miembro autenticado lee, actualiza y borra todos los contactos,
--- oportunidades, tareas, actividades y citas del workspace. Eso aísla
--- organizaciones, pero NO aísla carteras comerciales, que es el requisito
--- crítico del producto: la relación de patrocinio nunca debe conceder acceso
--- a los leads de un tercero, ni al propietario de la organización.
---
--- SOLUCIÓN
---   1. Se introduce owner_user_id como identificador de cartera en toda entidad
---      que contiene datos privados de un prospecto.
---   2. Las políticas pasan a ser "mi cartera" en lugar de "todo el workspace".
---   3. Se crea la tabla leads como entidad comercial, sobre la persona ya
---      registrada en contacts, sin duplicar el contacto.
---   4. Las etapas del pipeline pasan a ser configurables por vertical, con
---      historial inmutable de cambios.
---
--- COMPATIBILIDAD
--- La Fase 1 opera con un único usuario (el propietario), de modo que el
--- backfill owner_user_id = created_by no cambia ningún resultado visible. A
--- partir de la incorporación de socios como usuarios, la separación es real.
-
--- ===========================================================================
--- 1. Titularidad de cartera en las entidades existentes
--- ===========================================================================
-
-alter table public.contacts
-  add column if not exists owner_user_id uuid references auth.users(id) on delete restrict;
-
-alter table public.opportunities
-  add column if not exists owner_user_id uuid references auth.users(id) on delete restrict;
-
-alter table public.activities
-  add column if not exists owner_user_id uuid references auth.users(id) on delete restrict;
-
-alter table public.tasks
-  add column if not exists owner_user_id uuid references auth.users(id) on delete restrict;
-
-alter table public.calendar_events
-  add column if not exists owner_user_id uuid references auth.users(id) on delete restrict;
-
-alter table public.nba_recommendation_events
-  add column if not exists owner_user_id uuid references auth.users(id) on delete restrict;
-
--- Backfill: en la Fase 1 todo lo creado lo creó el propietario.
-update public.contacts
-   set owner_user_id = created_by
- where owner_user_id is null;
-
-update public.opportunities
-   set owner_user_id = coalesce(owner_id, created_by)
- where owner_user_id is null;
-
-update public.activities
-   set owner_user_id = created_by
- where owner_user_id is null;
-
-update public.tasks
-   set owner_user_id = coalesce(assigned_to, created_by)
- where owner_user_id is null;
-
-update public.calendar_events
-   set owner_user_id = created_by
- where owner_user_id is null;
-
-update public.nba_recommendation_events
-   set owner_user_id = recommended_by
- where owner_user_id is null;
-
--- A partir de aquí la titularidad es obligatoria.
-alter table public.contacts
-  alter column owner_user_id set not null;
-
-alter table public.opportunities
-  alter column owner_user_id set not null;
-
-alter table public.activities
-  alter column owner_user_id set not null;
-
-alter table public.tasks
-  alter column owner_user_id set not null;
-
-alter table public.calendar_events
-  alter column owner_user_id set not null;
-
-alter table public.nba_recommendation_events
-  alter column owner_user_id set not null;
-
--- ===========================================================================
--- 2. Funciones de control de acceso
--- ===========================================================================
-
--- Pertenencia a la organización. Define el alcance del tenant.
-create or replace function private.is_workspace_member(_workspace_id uuid)
-returns boolean
-language sql stable security definer
-set search_path = ''
-as $$
-  select exists (
-    select 1 from public.workspace_members wm
-    where wm.workspace_id = _workspace_id
-      and wm.user_id = (select auth.uid())
-  );
-$$;
-
--- Titularidad de cartera. Es la única vía de acceso a los datos privados.
--- Deliberadamente NO comprueba la pertenencia al workspace: la cartera manda.
-create or replace function private.owns_portfolio(_owner_user_id uuid)
-returns boolean
-language sql stable security definer
-set search_path = ''
-as $$
-  select _owner_user_id is not null
-     and _owner_user_id = (select auth.uid());
-$$;
-
--- Titularidad de cartera dentro de una organización concreta.
--- Exige las DOS cosas: ser el titular de la fila Y seguir siendo miembro
--- del workspace al que pertenece. Sin el segundo requisito, un usuario que
--- saliera de la organización conservaría el acceso a las filas que titulaba,
--- y la garantía de aislamiento entre workspaces quedaría en manos de la
--- pertenencia en lugar de la cartera.
-create or replace function private.owns_portfolio_in_workspace(
-  _owner_user_id uuid,
-  _workspace_id uuid
-)
-returns boolean
-language sql stable security definer
-set search_path = ''
-as $$
-  select _owner_user_id is not null
-     and _owner_user_id = (select auth.uid())
-     and (select private.is_workspace_member(_workspace_id));
-$$;
-
--- Acceso a un lead concreto, a través de su titular de cartera.
--- Se define DESPUÉS de crear public.leads: las funciones de lenguaje SQL
--- validan sus referencias en el momento de crearse.
-
-revoke all on function private.is_workspace_member(uuid) from public, anon;
-revoke all on function private.owns_portfolio(uuid) from public, anon;
-revoke all on function private.owns_portfolio_in_workspace(uuid, uuid) from public, anon;
-grant execute on function private.is_workspace_member(uuid) to authenticated;
-grant execute on function private.owns_portfolio(uuid) to authenticated;
-grant execute on function private.owns_portfolio_in_workspace(uuid, uuid) to authenticated;
-
--- ===========================================================================
--- 3. Configuración por vertical y etapas configurables
--- ===========================================================================
-
-create table if not exists public.vertical_configs (
-  id uuid primary key default gen_random_uuid(),
-  workspace_id uuid not null references public.workspaces(id) on delete cascade,
-  vertical text not null check (vertical in ('essential_services', 'direct_sales')),
-  config jsonb not null default '{}'::jsonb check (jsonb_typeof(config) = 'object'),
-  created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now(),
-  unique (workspace_id, vertical)
-);
-
-create index if not exists vertical_configs_workspace_idx
-  on public.vertical_configs (workspace_id);
-
-create table if not exists public.pipeline_stages (
-  id uuid primary key default gen_random_uuid(),
-  workspace_id uuid not null references public.workspaces(id) on delete cascade,
-  vertical text not null check (vertical in ('essential_services', 'direct_sales')),
-  stage_key text not null check (char_length(trim(stage_key)) between 1 and 60),
-  name text not null check (char_length(trim(name)) between 1 and 120),
-  position integer not null default 0,
-  is_won boolean not null default false,
-  is_lost boolean not null default false,
-  created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now(),
-  unique (workspace_id, vertical, stage_key),
-  unique (id, workspace_id)
-);
-
-create index if not exists pipeline_stages_workspace_vertical_idx
-  on public.pipeline_stages (workspace_id, vertical, position);
-
--- Etapas por defecto del núcleo comercial.
-insert into public.pipeline_stages
-  (workspace_id, vertical, stage_key, name, position, is_won, is_lost)
-select
-  w.id,
-  v.vertical,
-  v.stage_key,
-  v.name,
-  v.position,
-  v.is_won,
-  v.is_lost
-from public.workspaces w
-cross join (
-  values
-    ('essential_services', 'new',             'Nuevo',                  1, false, false),
-    ('essential_services', 'contacted',       'Contactado',             2, false, false),
-    ('essential_services', 'conversation',    'Conversación iniciada',  3, false, false),
-    ('essential_services', 'qualified',       'Cualificado',            4, false, false),
-    ('essential_services', 'meeting_proposed','Reunión propuesta',      5, false, false),
-    ('essential_services', 'meeting_booked',  'Reunión agendada',       6, false, false),
-    ('essential_services', 'meeting_held',    'Reunión realizada',      7, false, false),
-    ('essential_services', 'presentation',    'Presentación realizada', 8, false, false),
-    ('essential_services', 'decision',        'En decisión',            9, false, false),
-    ('essential_services', 'won',             'Convertido',            10, true,  false),
-    ('essential_services', 'lost',            'Perdido',               11, false, true),
-    ('direct_sales',       'new',             'Nuevo',                  1, false, false),
-    ('direct_sales',       'contacted',       'Contactado',             2, false, false),
-    ('direct_sales',       'conversation',    'Conversación iniciada',  3, false, false),
-    ('direct_sales',       'qualified',       'Cualificado',            4, false, false),
-    ('direct_sales',       'meeting_proposed','Reunión propuesta',      5, false, false),
-    ('direct_sales',       'meeting_booked',  'Reunión agendada',       6, false, false),
-    ('direct_sales',       'meeting_held',    'Reunión realizada',      7, false, false),
-    ('direct_sales',       'presentation',    'Presentación realizada', 8, false, false),
-    ('direct_sales',       'decision',        'En decisión',            9, false, false),
-    ('direct_sales',       'won',             'Convertido',            10, true,  false),
-    ('direct_sales',       'lost',            'Perdido',               11, false, true)
-) as v(vertical, stage_key, name, position, is_won, is_lost)
-on conflict (workspace_id, vertical, stage_key) do nothing;
-
--- ===========================================================================
--- 4. Leads: entidad comercial sobre la persona ya registrada
--- ===========================================================================
-
-create table if not exists public.leads (
-  id uuid primary key default gen_random_uuid(),
-  workspace_id uuid not null references public.workspaces(id) on delete cascade,
-
-  -- Persona. Nunca se duplica: la conversión a cliente reutiliza esta fila.
-  contact_id uuid,
-
-  -- Titular de la cartera. Es la columna que aísla los datos privados.
-  owner_user_id uuid not null references auth.users(id) on delete restrict,
-
-  vertical text not null default 'essential_services'
-    check (vertical in ('essential_services', 'direct_sales')),
-
-  status text not null default 'new' check (status in (
-    'new', 'contacted', 'conversation_started', 'qualified',
-    'meeting_proposed', 'meeting_scheduled', 'meeting_held',
-    'presentation_done', 'decision', 'converted', 'lost', 'do_not_contact'
-  )),
-
-  stage_id uuid references public.pipeline_stages(id) on delete set null,
-
-  -- Captación
-  source text,
-  campaign text,
-  referred_by text,
-  entered_at timestamptz,
-
-  -- Cualificación
-  interest smallint check (interest between 0 and 10),
-  need smallint check (need between 0 and 10),
-  decision_authority smallint check (decision_authority between 0 and 10),
-  business_fit smallint check (business_fit between 0 and 10),
-  potential numeric(14, 2) check (potential >= 0),
-  priority text not null default 'normal' check (priority in ('low', 'normal', 'high', 'urgent')),
-  qualification_level text not null default 'unqualified'
-    check (qualification_level in ('unqualified', 'exploring', 'qualified', 'priority', 'disqualified')),
-
-  -- Seguimiento
-  last_contact_at timestamptz,
-  next_contact_at timestamptz,
-  interaction_count integer not null default 0 check (interaction_count >= 0),
-
-  notes text,
-  archived boolean not null default false,
-
-  created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now(),
-
-  unique (id, workspace_id),
-
-  constraint leads_contact_workspace_fk
-    foreign key (contact_id, workspace_id)
-    references public.contacts(id, workspace_id) on delete set null
-);
-
-create index if not exists leads_workspace_owner_idx
-  on public.leads (workspace_id, owner_user_id);
-
-create index if not exists leads_workspace_status_idx
-  on public.leads (workspace_id, status)
-  where archived = false;
-
-create index if not exists leads_workspace_next_contact_idx
-  on public.leads (workspace_id, owner_user_id, next_contact_at)
-  where archived = false;
-
-create index if not exists leads_workspace_stage_idx
-  on public.leads (workspace_id, stage_id);
-
--- Relación con las entidades privadas existentes.
-alter table public.opportunities
-  add column if not exists lead_id uuid;
-
-alter table public.activities
-  add column if not exists lead_id uuid;
-
-alter table public.tasks
-  add column if not exists lead_id uuid;
-
-alter table public.calendar_events
-  add column if not exists lead_id uuid;
-
--- Los constraints se crean de forma idempotente: una migración re-aplicada
--- sobre un esquema que ya los tiene no debe fallar.
+-- Sustituye al trigger "un solo propietario". Ahora el alta de un usuario de
+-- autenticacion exige que su email este en esta tabla, con su rol:
+--   owner   -> el titular de la red (ve la estructura y las metricas)
+--   partner -> un socio con login (ve SOLO su propia cartera)
+-- ---------------------------------------------------------------------------
 do $$
 begin
   if not exists (
-    select 1 from pg_constraint where conname = 'opportunities_lead_workspace_fk'
+    select 1 from pg_type t
+    join pg_namespace n on n.oid = t.typnamespace
+    where t.typname = 'account_role' and n.nspname = 'public'
   ) then
-    alter table public.opportunities
-      add constraint opportunities_lead_workspace_fk
-      foreign key (lead_id, workspace_id)
-      references public.leads(id, workspace_id) on delete set null;
-  end if;
-
-  if not exists (
-    select 1 from pg_constraint where conname = 'activities_lead_workspace_fk'
-  ) then
-    alter table public.activities
-      add constraint activities_lead_workspace_fk
-      foreign key (lead_id, workspace_id)
-      references public.leads(id, workspace_id) on delete set null;
-  end if;
-
-  if not exists (
-    select 1 from pg_constraint where conname = 'tasks_lead_workspace_fk'
-  ) then
-    alter table public.tasks
-      add constraint tasks_lead_workspace_fk
-      foreign key (lead_id, workspace_id)
-      references public.leads(id, workspace_id) on delete set null;
-  end if;
-
-  if not exists (
-    select 1 from pg_constraint where conname = 'calendar_events_lead_workspace_fk'
-  ) then
-    alter table public.calendar_events
-      add constraint calendar_events_lead_workspace_fk
-      foreign key (lead_id, workspace_id)
-      references public.leads(id, workspace_id) on delete set null;
+    create type public.account_role as enum ('owner', 'partner');
   end if;
 end;
 $$;
 
-create index if not exists opportunities_lead_idx
-  on public.opportunities (lead_id, workspace_id) where lead_id is not null;
-
-create index if not exists activities_lead_idx
-  on public.activities (lead_id, workspace_id) where lead_id is not null;
-
-create index if not exists tasks_lead_idx
-  on public.tasks (lead_id, workspace_id) where lead_id is not null;
-
-create index if not exists calendar_events_lead_idx
-  on public.calendar_events (lead_id, workspace_id) where lead_id is not null;
-
--- ===========================================================================
--- 5. Historial inmutable de etapas
--- ===========================================================================
-
--- Acceso a un historial: se hereda la cartera del lead.
-create or replace function private.can_access_lead(_lead_id uuid)
-returns boolean
-language sql stable security definer
-set search_path = ''
-as $$
-  select exists (
-    select 1
-    from public.leads l
-    where l.id = _lead_id
-      and (select private.owns_portfolio(l.owner_user_id))
-  );
-$$;
-
-revoke all on function private.can_access_lead(uuid) from public, anon;
-grant execute on function private.can_access_lead(uuid) to authenticated;
-
-create table if not exists public.lead_stage_history (
-  id uuid primary key default gen_random_uuid(),
-  workspace_id uuid not null references public.workspaces(id) on delete cascade,
-  lead_id uuid not null,
-  from_stage_key text,
-  to_stage_key text not null,
-  changed_by uuid not null references auth.users(id),
-  changed_at timestamptz not null default now(),
-  note text,
-  unique (id, workspace_id),
-  foreign key (lead_id, workspace_id)
-    references public.leads(id, workspace_id) on delete cascade
+create table if not exists private.account_registry (
+  email text primary key,
+  role public.account_role not null,
+  display_name text,
+  created_at timestamptz not null default now(),
+  constraint account_registry_normalized check (email = lower(trim(email)))
 );
 
-create index if not exists lead_stage_history_lead_idx
-  on public.lead_stage_history (lead_id, workspace_id, changed_at desc);
+revoke all on table private.account_registry from public, anon, authenticated;
 
-create index if not exists lead_stage_history_workspace_idx
-  on public.lead_stage_history (workspace_id, changed_at desc);
+-- Se preserva el propietario ya autorizado antes de retirar la tabla vieja.
+-- (Solo si todavia existe: al reejecutar el reinicio ya no esta.)
+do $$
+begin
+  if exists (
+    select 1 from pg_class c
+    join pg_namespace n on n.oid = c.relnamespace
+    where c.relname = 'allowed_owner_emails' and n.nspname = 'private'
+  ) then
+    insert into private.account_registry (email, role, display_name)
+    select lower(trim(allowed.email)), 'owner', null
+    from private.allowed_owner_emails allowed
+    on conflict (email) do nothing;
+  end if;
+end;
+$$;
 
-create or replace function private.record_lead_stage_change()
+drop table if exists private.allowed_owner_emails;
+
+comment on table private.account_registry is
+  'Lista blanca de cuentas autorizadas a registrarse en NEXUS NETWORK CRM, con su rol. Sin alta publica.';
+
+
+-- ===========================================================================
+-- ORIGEN: supabase/migrations/20261203100000_core_schema.sql
+-- ===========================================================================
+
+-- ===========================================================================
+-- NEXUS NETWORK CRM · 20261203100000_core_schema.sql
+--
+-- Esquema nucleo del modelo "red de socios con carteras privadas".
+--
+-- Ejes del modelo:
+--   red      -> partners (arbol de socios, patrocinio con sponsor_id)
+--   cartera  -> leads + contacts (pertenecen a un socio, son privados)
+--   medida   -> network_metrics (agregados por subarbol, con k = 5)
+--
+-- Regla central de privacidad (aplicada en RLS, no en el frontend):
+--   un lead o un contacto solo es legible por el login del socio dueno de esa
+--   cartera. Ni el titular de la red ni un socio ancestro pueden leer los
+--   leads privados de terceros: solo ven estructura y metricas agregadas.
+--
+-- Todas las tablas multi-tenant llevan owner_id = titular de la red. Las claves
+-- foraneas compuestas (owner_id, id) hacen imposible, por construccion, que un
+-- registro de una red referencie a otro de una red distinta.
+-- ===========================================================================
+
+create extension if not exists pgcrypto;
+
+create schema if not exists private;
+revoke all on schema private from public, anon, authenticated;
+
+-- ---------------------------------------------------------------------------
+-- Tipos
+-- ---------------------------------------------------------------------------
+create type public.service_vertical as enum ('energy', 'insurance', 'security', 'other');
+create type public.contact_status as enum ('lead', 'prospect', 'customer', 'inactive');
+create type public.partner_status as enum ('pending', 'active', 'inactive', 'withdrawn');
+create type public.activity_type as enum ('call', 'email', 'meeting', 'task', 'note', 'other');
+create type public.metric_source as enum ('manual', 'voluntary');
+create type public.suppression_reason as enum ('group_too_small', 'below_threshold', 'complementary_suppression');
+
+-- ---------------------------------------------------------------------------
+-- Perfiles de usuario
+-- ---------------------------------------------------------------------------
+create table public.profiles (
+  id uuid primary key references auth.users(id) on delete cascade,
+  display_name text,
+  role public.account_role not null default 'partner',
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+comment on table public.profiles is
+  'Perfil del usuario de autenticacion. Solo el propio usuario puede leerlo.';
+
+-- ---------------------------------------------------------------------------
+-- Equipos de la red
+-- ---------------------------------------------------------------------------
+create table public.teams (
+  id uuid primary key default gen_random_uuid(),
+  owner_id uuid not null references auth.users(id) on delete cascade,
+  name text not null check (char_length(trim(name)) between 1 and 120),
+  description text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  deleted_at timestamptz,
+  deleted_by uuid references auth.users(id) on delete set null,
+  deletion_reason text,
+  constraint teams_owner_id_id_unique unique (owner_id, id),
+  constraint teams_name_owner_unique unique (owner_id, name)
+);
+
+-- ---------------------------------------------------------------------------
+-- Socios de la red (estructura organizativa)
+--
+-- No contiene cartera comercial. Solo datos organizativos del socio.
+-- ---------------------------------------------------------------------------
+create table public.partners (
+  id uuid primary key default gen_random_uuid(),
+  owner_id uuid not null references auth.users(id) on delete cascade,
+  sponsor_id uuid,
+  auth_user_id uuid references auth.users(id) on delete set null,
+  team_id uuid,
+  display_name text not null check (char_length(trim(display_name)) between 1 and 160),
+  partner_code text,
+  status public.partner_status not null default 'active',
+  joined_on date,
+  notes text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  deleted_at timestamptz,
+  deleted_by uuid references auth.users(id) on delete set null,
+  deletion_reason text,
+  constraint partners_owner_id_id_unique unique (owner_id, id),
+  constraint partners_sponsor_same_owner_fk foreign key (owner_id, sponsor_id)
+    references public.partners(owner_id, id) on delete restrict,
+  constraint partners_team_same_owner_fk foreign key (owner_id, team_id)
+    references public.teams(owner_id, id) on delete restrict,
+  constraint partners_not_own_sponsor check (sponsor_id is null or sponsor_id <> id),
+  constraint partners_code_owner_unique unique (owner_id, partner_code),
+  constraint partners_auth_user_unique unique (auth_user_id)
+);
+
+comment on table public.partners is
+  'Estructura de socios de la red. Datos organizativos unicamente: no contiene leads ni cartera comercial.';
+
+-- ---------------------------------------------------------------------------
+-- Contactos (personas) y su cartera
+--
+-- partner_id indica a que socio pertenece la cartera del contacto.
+-- Los campos de finalidad, base juridica, consentimiento, oposicion y
+-- retencion son obligatorios para el tratamiento de datos de clientes de
+-- energia, seguros y seguridad.
+-- ---------------------------------------------------------------------------
+create table public.contacts (
+  id uuid primary key default gen_random_uuid(),
+  owner_id uuid not null references auth.users(id) on delete cascade,
+  partner_id uuid not null,
+  full_name text not null check (char_length(trim(full_name)) between 1 and 200),
+  email text,
+  phone text,
+  company text,
+  source text,
+  status public.contact_status not null default 'lead',
+  service_vertical public.service_vertical not null default 'other',
+  purpose text,
+  legal_basis text,
+  consent_at timestamptz,
+  objection_at timestamptz,
+  retention_until date,
+  do_not_contact boolean not null default false,
+  notes text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  deleted_at timestamptz,
+  deleted_by uuid references auth.users(id) on delete set null,
+  deletion_reason text,
+  constraint contacts_owner_id_id_unique unique (owner_id, id),
+  constraint contacts_partner_same_owner_fk foreign key (owner_id, partner_id)
+    references public.partners(owner_id, id) on delete restrict,
+  constraint contacts_objection_not_before_consent check (
+    objection_at is null or consent_at is null or objection_at >= consent_at
+  )
+);
+
+comment on table public.contacts is
+  'Personas de la cartera. Visibles solo por el socio dueno de esa cartera.';
+
+-- ---------------------------------------------------------------------------
+-- Etapas del pipeline, configurables por vertical
+-- ---------------------------------------------------------------------------
+create table public.pipeline_stages (
+  id uuid primary key default gen_random_uuid(),
+  owner_id uuid not null references auth.users(id) on delete cascade,
+  service_vertical public.service_vertical not null,
+  name text not null check (char_length(trim(name)) between 1 and 80),
+  position integer not null check (position >= 0),
+  is_won boolean not null default false,
+  is_lost boolean not null default false,
+  is_active boolean not null default true,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  constraint pipeline_stages_owner_id_id_unique unique (owner_id, id),
+  constraint pipeline_stages_position_unique unique (owner_id, service_vertical, position),
+  constraint pipeline_stages_terminal_exclusive check (not (is_won and is_lost))
+);
+
+-- ---------------------------------------------------------------------------
+-- Leads: la entidad comercial. Nace sobre un contacto y pertenece a un socio.
+-- ---------------------------------------------------------------------------
+create table public.leads (
+  id uuid primary key default gen_random_uuid(),
+  owner_id uuid not null references auth.users(id) on delete cascade,
+  partner_id uuid not null,
+  contact_id uuid,
+  stage_id uuid not null,
+  title text not null check (char_length(trim(title)) between 1 and 200),
+  service_vertical public.service_vertical not null default 'other',
+  priority integer not null default 3 check (priority between 0 and 5),
+  qualification_score numeric(5,2) check (qualification_score is null or qualification_score between 0 and 100),
+  estimated_value numeric(14,2) check (estimated_value is null or estimated_value >= 0),
+  currency char(3) not null default 'EUR',
+  expected_close_date date,
+  next_action_at timestamptz,
+  next_action_description text,
+  closed_at timestamptz,
+  notes text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  deleted_at timestamptz,
+  deleted_by uuid references auth.users(id) on delete set null,
+  deletion_reason text,
+  constraint leads_owner_id_id_unique unique (owner_id, id),
+  constraint leads_partner_same_owner_fk foreign key (owner_id, partner_id)
+    references public.partners(owner_id, id) on delete restrict,
+  constraint leads_contact_same_owner_fk foreign key (owner_id, contact_id)
+    references public.contacts(owner_id, id) on delete restrict,
+  constraint leads_stage_same_owner_fk foreign key (owner_id, stage_id)
+    references public.pipeline_stages(owner_id, id) on delete restrict
+);
+
+comment on table public.leads is
+  'Entidad comercial. La cartera es privada: solo el login del socio dueno la lee.';
+
+-- ---------------------------------------------------------------------------
+-- Historico de etapas: inmutable
+-- ---------------------------------------------------------------------------
+create table public.lead_stage_history (
+  id uuid primary key default gen_random_uuid(),
+  owner_id uuid not null references auth.users(id) on delete cascade,
+  lead_id uuid not null,
+  from_stage_id uuid,
+  to_stage_id uuid not null,
+  changed_by uuid references auth.users(id) on delete set null,
+  changed_at timestamptz not null default now(),
+  note text,
+  constraint lead_stage_history_lead_same_owner_fk foreign key (owner_id, lead_id)
+    references public.leads(owner_id, id) on delete cascade,
+  constraint lead_stage_history_from_stage_same_owner_fk foreign key (owner_id, from_stage_id)
+    references public.pipeline_stages(owner_id, id) on delete restrict,
+  constraint lead_stage_history_to_stage_same_owner_fk foreign key (owner_id, to_stage_id)
+    references public.pipeline_stages(owner_id, id) on delete restrict
+);
+
+comment on table public.lead_stage_history is
+  'Historico append-only de cambios de etapa. No se actualiza ni se borra.';
+
+-- ---------------------------------------------------------------------------
+-- Actividades
+-- ---------------------------------------------------------------------------
+create table public.activities (
+  id uuid primary key default gen_random_uuid(),
+  owner_id uuid not null references auth.users(id) on delete cascade,
+  partner_id uuid not null,
+  contact_id uuid,
+  lead_id uuid,
+  activity_type public.activity_type not null,
+  subject text not null check (char_length(trim(subject)) between 1 and 200),
+  description text,
+  scheduled_at timestamptz,
+  completed_at timestamptz,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  deleted_at timestamptz,
+  deleted_by uuid references auth.users(id) on delete set null,
+  deletion_reason text,
+  constraint activities_owner_id_id_unique unique (owner_id, id),
+  constraint activities_partner_same_owner_fk foreign key (owner_id, partner_id)
+    references public.partners(owner_id, id) on delete restrict,
+  constraint activities_contact_same_owner_fk foreign key (owner_id, contact_id)
+    references public.contacts(owner_id, id) on delete restrict,
+  constraint activities_lead_same_owner_fk foreign key (owner_id, lead_id)
+    references public.leads(owner_id, id) on delete restrict
+);
+
+-- ---------------------------------------------------------------------------
+-- Eventos de calendario
+-- ---------------------------------------------------------------------------
+create table public.calendar_events (
+  id uuid primary key default gen_random_uuid(),
+  owner_id uuid not null references auth.users(id) on delete cascade,
+  partner_id uuid not null,
+  title text not null check (char_length(trim(title)) between 1 and 200),
+  description text,
+  starts_at timestamptz not null,
+  ends_at timestamptz not null,
+  contact_id uuid,
+  lead_id uuid,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  deleted_at timestamptz,
+  deleted_by uuid references auth.users(id) on delete set null,
+  deletion_reason text,
+  constraint calendar_events_owner_id_id_unique unique (owner_id, id),
+  constraint calendar_events_valid_range check (ends_at > starts_at),
+  constraint calendar_events_partner_same_owner_fk foreign key (owner_id, partner_id)
+    references public.partners(owner_id, id) on delete restrict,
+  constraint calendar_events_contact_same_owner_fk foreign key (owner_id, contact_id)
+    references public.contacts(owner_id, id) on delete restrict,
+  constraint calendar_events_lead_same_owner_fk foreign key (owner_id, lead_id)
+    references public.leads(owner_id, id) on delete restrict
+);
+
+-- ---------------------------------------------------------------------------
+-- Metricas agregadas de la red
+--
+-- Cada fila describe un GRUPO (un subarbol de socios) y un periodo. Nunca
+-- describe la actividad de un socio concreto: no hay desglose por socio.
+--
+-- k = 5 se impone en la base de datos:
+--   cohort_size      -> numero de socios distintos del grupo (null = suprimido)
+--   aggregate_leads  -> leads del grupo (0 o >= 5)
+--   aggregate_conversions -> conversiones del grupo (0 o >= 5)
+-- Si el grupo tiene menos de 5 socios, TODOS sus agregados van a null.
+-- ---------------------------------------------------------------------------
+create table public.network_metrics (
+  id uuid primary key default gen_random_uuid(),
+  owner_id uuid not null references auth.users(id) on delete cascade,
+  group_partner_id uuid not null,
+  period_start date not null,
+  period_end date not null,
+  source public.metric_source not null,
+  cohort_size integer,
+  aggregate_leads integer,
+  aggregate_conversions integer,
+  aggregate_volume numeric(14,2),
+  notes text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  constraint network_metrics_owner_id_id_unique unique (owner_id, id),
+  constraint network_metrics_group_same_owner_fk foreign key (owner_id, group_partner_id)
+    references public.partners(owner_id, id) on delete restrict,
+  constraint network_metrics_period_valid check (period_end >= period_start),
+  constraint network_metrics_owner_period_source_unique
+    unique (owner_id, group_partner_id, period_start, period_end, source),
+  constraint network_metrics_cohort_suppressed check (
+    cohort_size is null or cohort_size = 0 or cohort_size >= 5
+  ),
+  constraint network_metrics_leads_suppressed check (
+    aggregate_leads is null or aggregate_leads = 0 or aggregate_leads >= 5
+  ),
+  constraint network_metrics_conversions_suppressed check (
+    aggregate_conversions is null or aggregate_conversions = 0 or aggregate_conversions >= 5
+  ),
+  constraint network_metrics_small_group_hides_everything check (
+    case
+      when cohort_size is null or cohort_size = 0
+        then aggregate_leads is null
+         and aggregate_conversions is null
+         and aggregate_volume is null
+      else true
+    end
+  ),
+  constraint network_metrics_volume_requires_published_cohort check (
+    aggregate_volume is null
+    or (cohort_size is not null and cohort_size >= 5
+        and aggregate_leads is not null and aggregate_leads >= 5)
+  )
+);
+
+comment on table public.network_metrics is
+  'Agregados por subarbol de socios. Los recuentos de 1 a 4 se suprimen en la base de datos (k = 5).';
+
+-- ---------------------------------------------------------------------------
+-- Registro de supresiones: por que un dato no se publica
+-- ---------------------------------------------------------------------------
+create table public.suppression_records (
+  id uuid primary key default gen_random_uuid(),
+  owner_id uuid not null references auth.users(id) on delete cascade,
+  group_partner_id uuid,
+  period_start date,
+  period_end date,
+  reason public.suppression_reason not null,
+  detail text,
+  created_at timestamptz not null default now(),
+  constraint suppression_records_group_same_owner_fk foreign key (owner_id, group_partner_id)
+    references public.partners(owner_id, id) on delete cascade,
+  constraint suppression_records_period_valid check (
+    period_start is null or period_end is null or period_end >= period_start
+  )
+);
+
+comment on table public.suppression_records is
+  'Traza de por que una metrica no se publica. Sin este registro, una omision no es auditable.';
+
+-- ---------------------------------------------------------------------------
+-- Auditoria: append-only
+-- ---------------------------------------------------------------------------
+create table public.audit_logs (
+  id uuid primary key default gen_random_uuid(),
+  owner_id uuid not null references auth.users(id) on delete cascade,
+  actor_user_id uuid references auth.users(id) on delete set null,
+  entity_type text not null,
+  entity_id uuid,
+  action text not null,
+  detail jsonb,
+  created_at timestamptz not null default now()
+);
+
+comment on table public.audit_logs is
+  'Registro de auditoria append-only. No se actualiza ni se borra.';
+
+-- ---------------------------------------------------------------------------
+-- Indices
+-- ---------------------------------------------------------------------------
+create index partners_owner_sponsor_idx on public.partners(owner_id, sponsor_id) where deleted_at is null;
+create index partners_auth_user_idx on public.partners(auth_user_id) where deleted_at is null;
+create index contacts_owner_partner_idx on public.contacts(owner_id, partner_id) where deleted_at is null;
+create index contacts_owner_status_idx on public.contacts(owner_id, status) where deleted_at is null;
+create index contacts_owner_created_idx on public.contacts(owner_id, created_at desc) where deleted_at is null;
+create index leads_owner_partner_idx on public.leads(owner_id, partner_id) where deleted_at is null;
+create index leads_owner_stage_idx on public.leads(owner_id, stage_id) where deleted_at is null;
+create index leads_owner_next_action_idx on public.leads(owner_id, next_action_at) where deleted_at is null and next_action_at is not null;
+create index lead_stage_history_lead_idx on public.lead_stage_history(owner_id, lead_id, changed_at desc);
+create index activities_owner_partner_idx on public.activities(owner_id, partner_id) where deleted_at is null;
+create index activities_owner_scheduled_idx on public.activities(owner_id, scheduled_at) where deleted_at is null;
+create index calendar_events_owner_partner_idx on public.calendar_events(owner_id, partner_id) where deleted_at is null;
+create index calendar_events_owner_starts_idx on public.calendar_events(owner_id, starts_at) where deleted_at is null;
+create index network_metrics_owner_period_idx on public.network_metrics(owner_id, period_start, period_end);
+create index audit_logs_owner_created_idx on public.audit_logs(owner_id, created_at desc);
+
+
+-- ===========================================================================
+-- ORIGEN: supabase/migrations/20261203110000_privacy_functions.sql
+-- ===========================================================================
+
+-- ===========================================================================
+-- NEXUS NETWORK CRM · 20261203110000_privacy_functions.sql
+--
+-- Funciones de la capa privada (schema "private", sin permisos para anon ni
+-- para authenticated salvo excepciones explicitas).
+--
+-- Reglas:
+--   - Toda funcion SECURITY DEFINER va con "set search_path = ''" para evitar
+--     el secuestro de search_path, y con los privilegios revocados.
+--   - Las funciones de ambito de lectura se marcan STABLE: son puras.
+--   - Las que leen datos ignorando RLS son SECURITY DEFINER y se ejecutan con
+--     el propietario de la tabla, por eso hay que ser-White-box: su logica es
+--     la definicion de "que puede ver cada quien".
+-- ===========================================================================
+
+-- ---------------------------------------------------------------------------
+-- 1. Marca de actualizacion
+-- ---------------------------------------------------------------------------
+create or replace function private.set_updated_at()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  new.updated_at := now();
+  return new;
+end;
+$$;
+
+revoke all on function private.set_updated_at() from public, anon, authenticated;
+
+-- ---------------------------------------------------------------------------
+-- 2. El arbol de socios no puede contener ciclos
+--
+-- Se comprueba la cadena de patrocinio hacia arriba: si al subir desde
+-- sponsor_id se alcanza el propio id del socio, el arbol cerraria un ciclo.
+-- ---------------------------------------------------------------------------
+create or replace function private.prevent_partner_cycle()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  if new.sponsor_id is null then
+    return new;
+  end if;
+
+  if new.sponsor_id = new.id then
+    raise exception 'Partner cannot be its own sponsor';
+  end if;
+
+  if exists (
+    with recursive sponsor_chain(id, sponsor_id) as (
+      select p.id, p.sponsor_id
+      from public.partners p
+      where p.id = new.sponsor_id
+        and p.owner_id = new.owner_id
+      union all
+      select parent.id, parent.sponsor_id
+      from public.partners parent
+      join sponsor_chain child on parent.id = child.sponsor_id
+      where parent.owner_id = new.owner_id
+    )
+    select 1 from sponsor_chain where id = new.id
+  ) then
+    raise exception 'Partner hierarchy cannot contain a cycle';
+  end if;
+
+  return new;
+end;
+$$;
+
+revoke all on function private.prevent_partner_cycle() from public, anon, authenticated;
+
+create trigger partners_prevent_cycle
+before insert or update of sponsor_id, owner_id on public.partners
+for each row execute function private.prevent_partner_cycle();
+
+-- ---------------------------------------------------------------------------
+-- 3. Ambito de socios visibles para un usuario
+--
+-- El titular de la red ve toda la estructura de su red.
+-- Un socio ve su propio nodo y el subarbol que patrocinia: es informacion
+-- organizativa (nombre, estado, incorporacion), nunca cartera comercial.
+-- ---------------------------------------------------------------------------
+create or replace function private.visible_partner_ids(viewer uuid)
+returns table (partner_id uuid)
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  v_network_owner uuid;
+  v_viewer_node uuid;
+begin
+  if viewer is null then
+    return;
+  end if;
+
+  select p.owner_id, p.id
+    into v_network_owner, v_viewer_node
+  from public.partners p
+  where p.auth_user_id = viewer
+    and p.deleted_at is null
+  limit 1;
+
+  if v_viewer_node is null then
+    return;
+  end if;
+
+  if v_network_owner = viewer then
+    return query
+      select p.id
+      from public.partners p
+      where p.owner_id = viewer
+        and p.deleted_at is null;
+  else
+    return query
+      with recursive chain(id) as (
+        select v_viewer_node
+        union all
+        select child.id
+        from public.partners child
+        join chain on child.sponsor_id = chain.id
+        where child.deleted_at is null
+      )
+      select id from chain;
+  end if;
+end;
+$$;
+
+revoke all on function private.visible_partner_ids(uuid) from public, anon, authenticated;
+grant execute on function private.visible_partner_ids(uuid) to authenticated;
+
+-- ---------------------------------------------------------------------------
+-- 4. Carteras que el usuario puede leer
+--
+-- Solo el nodo de socio cuyo login es el usuario. Ni el titular de la red ni
+-- un socio ancestro aparecen aqui: esa es la garantia de que los leads
+-- privados de terceros no se leen.
+-- ---------------------------------------------------------------------------
+create or replace function private.owned_partner_ids(viewer uuid)
+returns table (partner_id uuid)
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select p.id
+  from public.partners p
+  where p.auth_user_id = viewer
+    and p.deleted_at is null;
+$$;
+
+revoke all on function private.owned_partner_ids(uuid) from public, anon, authenticated;
+grant execute on function private.owned_partner_ids(uuid) to authenticated;
+
+-- ---------------------------------------------------------------------------
+-- 5. Alta de cuentas: solo con lista blanca
+--
+-- Sustituye al trigger "un solo propietario" del modelo anterior. Ahora se
+-- admiten socios con login, siempre que su email este autorizado.
+-- ---------------------------------------------------------------------------
+create or replace function private.guard_account_signup()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if new.email is null or not exists (
+    select 1
+    from private.account_registry allowed
+    where allowed.email = lower(trim(new.email))
+  ) then
+    raise exception 'This email is not authorized to register in NEXUS NETWORK CRM';
+  end if;
+
+  return new;
+end;
+$$;
+
+revoke all on function private.guard_account_signup() from public, anon, authenticated;
+
+create trigger guard_account_signup
+before insert on auth.users
+for each row execute function private.guard_account_signup();
+
+-- ---------------------------------------------------------------------------
+-- 6. Perfil automatico al crear la cuenta
+-- ---------------------------------------------------------------------------
+create or replace function private.handle_new_auth_user()
 returns trigger
 language plpgsql
 security definer
 set search_path = ''
 as $$
 declare
-  v_to_key text;
-  v_from_key text;
+  v_role public.account_role := 'partner';
+  v_display_name text;
+begin
+  select allowed.role, allowed.display_name
+    into v_role, v_display_name
+  from private.account_registry allowed
+  where allowed.email = lower(trim(new.email));
+
+  insert into public.profiles (id, display_name, role)
+  values (
+    new.id,
+    coalesce(
+      nullif(trim(new.raw_user_meta_data ->> 'full_name'), ''),
+      v_display_name
+    ),
+    v_role
+  )
+  on conflict (id) do nothing;
+
+  return new;
+end;
+$$;
+
+revoke all on function private.handle_new_auth_user() from public, anon, authenticated;
+
+create trigger auth_user_profile_created
+after insert on auth.users
+for each row execute function private.handle_new_auth_user();
+
+-- ---------------------------------------------------------------------------
+-- 7. Auditoria append-only
+-- ---------------------------------------------------------------------------
+create or replace function private.deny_mutation()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  raise exception '% is append-only and cannot be %', tg_table_name, tg_op;
+end;
+$$;
+
+revoke all on function private.deny_mutation() from public, anon, authenticated;
+
+create trigger lead_stage_history_no_mutation
+before update or delete on public.lead_stage_history
+for each row execute function private.deny_mutation();
+
+create trigger audit_logs_no_mutation
+before update or delete on public.audit_logs
+for each row execute function private.deny_mutation();
+
+-- ---------------------------------------------------------------------------
+-- 8. Historial de etapas
+--
+-- Se escribe automaticamente en cada alta o cambio de etapa del lead.
+-- Es append-only: el trigger anterior impide modificarlo.
+-- ---------------------------------------------------------------------------
+create or replace function private.log_lead_stage_change()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
 begin
   if tg_op = 'UPDATE' and new.stage_id is not distinct from old.stage_id then
     return new;
   end if;
 
-  if new.stage_id is not null then
-    select ps.stage_key into v_to_key
-    from public.pipeline_stages ps
-    where ps.id = new.stage_id and ps.workspace_id = new.workspace_id;
-  end if;
-
-  if tg_op = 'UPDATE' and old.stage_id is not null then
-    select ps.stage_key into v_from_key
-    from public.pipeline_stages ps
-    where ps.id = old.stage_id and ps.workspace_id = old.workspace_id;
-  end if;
-
   insert into public.lead_stage_history (
-    workspace_id, lead_id, from_stage_key, to_stage_key, changed_by, note
+    owner_id, lead_id, from_stage_id, to_stage_id, changed_by, note
   )
   values (
-    new.workspace_id,
+    new.owner_id,
     new.id,
-    v_from_key,
-    coalesce(v_to_key, 'unassigned'),
-    coalesce(auth.uid(), new.owner_user_id),
-    case when tg_op = 'INSERT' then 'Alta del lead' else null end
+    case when tg_op = 'INSERT' then null else old.stage_id end,
+    new.stage_id,
+    auth.uid(),
+    case when tg_op = 'INSERT' then 'alta del lead' else 'cambio de etapa' end
+  );
+
+  insert into public.audit_logs (
+    owner_id, actor_user_id, entity_type, entity_id, action, detail
+  )
+  values (
+    new.owner_id,
+    auth.uid(),
+    'lead',
+    new.id,
+    case when tg_op = 'INSERT' then 'created' else 'stage_changed' end,
+    jsonb_build_object(
+      'from_stage_id', case when tg_op = 'INSERT' then null else old.stage_id end,
+      'to_stage_id', new.stage_id
+    )
   );
 
   return new;
 end;
 $$;
 
-revoke all on function private.record_lead_stage_change() from public, anon, authenticated;
+revoke all on function private.log_lead_stage_change() from public, anon, authenticated;
 
-drop trigger if exists leads_record_stage_change on public.leads;
-create trigger leads_record_stage_change
-  after insert or update of stage_id on public.leads
-  for each row execute function private.record_lead_stage_change();
+create trigger lead_stage_change_logged
+after insert or update of stage_id on public.leads
+for each row execute function private.log_lead_stage_change();
 
--- ===========================================================================
--- 6. Row Level Security por cartera
--- ===========================================================================
-
-alter table public.leads enable row level security;
-alter table public.lead_stage_history enable row level security;
-alter table public.pipeline_stages enable row level security;
-alter table public.vertical_configs enable row level security;
-
--- --- leads: solo la cartera del titular -----------------------------------
-drop policy if exists "members can read leads" on public.leads;
-drop policy if exists "members can create leads" on public.leads;
-drop policy if exists "members can update leads" on public.leads;
-drop policy if exists "members can delete leads" on public.leads;
-
-create policy "owners can read their own leads"
-  on public.leads for select to authenticated
-  using ((select private.owns_portfolio_in_workspace(owner_user_id, workspace_id)));
-
-create policy "owners can create their own leads"
-  on public.leads for insert to authenticated
-  with check (
-    (select private.owns_portfolio(owner_user_id))
-    and (select private.is_workspace_member(workspace_id))
-  );
-
-create policy "owners can update their own leads"
-  on public.leads for update to authenticated
-  using ((select private.owns_portfolio(owner_user_id)))
-  with check (
-    (select private.owns_portfolio(owner_user_id))
-    and (select private.is_workspace_member(workspace_id))
-  );
-
-create policy "owners can delete their own leads"
-  on public.leads for delete to authenticated
-  using ((select private.owns_portfolio_in_workspace(owner_user_id, workspace_id)));
-
--- --- historial: hereda la cartera del lead ---------------------------------
-drop policy if exists "members can read lead stage history" on public.lead_stage_history;
-create policy "owners can read their own lead stage history"
-  on public.lead_stage_history for select to authenticated
-  using ((select private.can_access_lead(lead_id))
-         and (select private.is_workspace_member(workspace_id)));
-
--- --- etapas y configuración: son organizativas, no privadas ---------------
-drop policy if exists "members can read pipeline stages" on public.pipeline_stages;
-create policy "members can read pipeline stages"
-  on public.pipeline_stages for select to authenticated
-  using ((select private.is_workspace_member(workspace_id)));
-
-drop policy if exists "members can read vertical configs" on public.vertical_configs;
-create policy "members can read vertical configs"
-  on public.vertical_configs for select to authenticated
-  using ((select private.is_workspace_member(workspace_id)));
-
--- --- entidades existentes: de "todo el workspace" a "mi cartera" ----------
-drop policy if exists "members can read contacts" on public.contacts;
-drop policy if exists "members can create contacts" on public.contacts;
-drop policy if exists "members can update contacts" on public.contacts;
-drop policy if exists "members can delete contacts" on public.contacts;
-
-create policy "owners can read their own contacts"
-  on public.contacts for select to authenticated
-  using ((select private.owns_portfolio_in_workspace(owner_user_id, workspace_id)));
-create policy "owners can create their own contacts"
-  on public.contacts for insert to authenticated
-  with check (
-    (select private.owns_portfolio(owner_user_id))
-    and (select private.is_workspace_member(workspace_id))
-  );
-create policy "owners can update their own contacts"
-  on public.contacts for update to authenticated
-  using ((select private.owns_portfolio(owner_user_id)))
-  with check ((select private.owns_portfolio_in_workspace(owner_user_id, workspace_id)));
-create policy "owners can delete their own contacts"
-  on public.contacts for delete to authenticated
-  using ((select private.owns_portfolio_in_workspace(owner_user_id, workspace_id)));
-
-drop policy if exists "members can read opportunities" on public.opportunities;
-drop policy if exists "members can create opportunities" on public.opportunities;
-drop policy if exists "members can update opportunities" on public.opportunities;
-drop policy if exists "members can delete opportunities" on public.opportunities;
-
-create policy "owners can read their own opportunities"
-  on public.opportunities for select to authenticated
-  using ((select private.owns_portfolio_in_workspace(owner_user_id, workspace_id)));
-create policy "owners can create their own opportunities"
-  on public.opportunities for insert to authenticated
-  with check (
-    (select private.owns_portfolio(owner_user_id))
-    and (select private.is_workspace_member(workspace_id))
-  );
-create policy "owners can update their own opportunities"
-  on public.opportunities for update to authenticated
-  using ((select private.owns_portfolio(owner_user_id)))
-  with check ((select private.owns_portfolio_in_workspace(owner_user_id, workspace_id)));
-create policy "owners can delete their own opportunities"
-  on public.opportunities for delete to authenticated
-  using ((select private.owns_portfolio_in_workspace(owner_user_id, workspace_id)));
-
-drop policy if exists "members can read activities" on public.activities;
-drop policy if exists "members can create activities" on public.activities;
-drop policy if exists "members can update activities" on public.activities;
-drop policy if exists "members can delete activities" on public.activities;
-
-create policy "owners can read their own activities"
-  on public.activities for select to authenticated
-  using ((select private.owns_portfolio_in_workspace(owner_user_id, workspace_id)));
-create policy "owners can create their own activities"
-  on public.activities for insert to authenticated
-  with check (
-    (select private.owns_portfolio(owner_user_id))
-    and (select private.is_workspace_member(workspace_id))
-  );
-create policy "owners can update their own activities"
-  on public.activities for update to authenticated
-  using ((select private.owns_portfolio(owner_user_id)))
-  with check ((select private.owns_portfolio_in_workspace(owner_user_id, workspace_id)));
-create policy "owners can delete their own activities"
-  on public.activities for delete to authenticated
-  using ((select private.owns_portfolio_in_workspace(owner_user_id, workspace_id)));
-
-drop policy if exists "members can read tasks" on public.tasks;
-drop policy if exists "members can create tasks" on public.tasks;
-drop policy if exists "members can update tasks" on public.tasks;
-drop policy if exists "members can delete tasks" on public.tasks;
-
-create policy "owners can read their own tasks"
-  on public.tasks for select to authenticated
-  using ((select private.owns_portfolio_in_workspace(owner_user_id, workspace_id)));
-create policy "owners can create their own tasks"
-  on public.tasks for insert to authenticated
-  with check (
-    (select private.owns_portfolio(owner_user_id))
-    and (select private.is_workspace_member(workspace_id))
-  );
-create policy "owners can update their own tasks"
-  on public.tasks for update to authenticated
-  using ((select private.owns_portfolio(owner_user_id)))
-  with check ((select private.owns_portfolio_in_workspace(owner_user_id, workspace_id)));
-create policy "owners can delete their own tasks"
-  on public.tasks for delete to authenticated
-  using ((select private.owns_portfolio_in_workspace(owner_user_id, workspace_id)));
-
-drop policy if exists "members can read calendar events" on public.calendar_events;
-drop policy if exists "members can create calendar events" on public.calendar_events;
-drop policy if exists "members can update calendar events" on public.calendar_events;
-drop policy if exists "members can delete calendar events" on public.calendar_events;
-
-create policy "owners can read their own calendar events"
-  on public.calendar_events for select to authenticated
-  using ((select private.owns_portfolio_in_workspace(owner_user_id, workspace_id)));
-create policy "owners can create their own calendar events"
-  on public.calendar_events for insert to authenticated
-  with check (
-    (select private.owns_portfolio(owner_user_id))
-    and (select private.is_workspace_member(workspace_id))
-  );
-create policy "owners can update their own calendar events"
-  on public.calendar_events for update to authenticated
-  using ((select private.owns_portfolio(owner_user_id)))
-  with check ((select private.owns_portfolio_in_workspace(owner_user_id, workspace_id)));
-create policy "owners can delete their own calendar events"
-  on public.calendar_events for delete to authenticated
-  using ((select private.owns_portfolio_in_workspace(owner_user_id, workspace_id)));
-
-drop policy if exists "members can read NBA recommendation events" on public.nba_recommendation_events;
-drop policy if exists "members can create NBA recommendation events" on public.nba_recommendation_events;
-drop policy if exists "members can update NBA recommendation events" on public.nba_recommendation_events;
-
-create policy "owners can read their own NBA recommendation events"
-  on public.nba_recommendation_events for select to authenticated
-  using ((select private.owns_portfolio_in_workspace(owner_user_id, workspace_id)));
-create policy "owners can create their own NBA recommendation events"
-  on public.nba_recommendation_events for insert to authenticated
-  with check (
-    (select private.owns_portfolio(owner_user_id))
-    and (select private.is_workspace_member(workspace_id))
-  );
-create policy "owners can update their own NBA recommendation events"
-  on public.nba_recommendation_events for update to authenticated
-  using ((select private.owns_portfolio(owner_user_id)))
-  with check ((select private.owns_portfolio_in_workspace(owner_user_id, workspace_id)));
-
--- ===========================================================================
--- 7. Permisos de la Fase 1
--- ===========================================================================
-
-grant select, insert, update, delete on
-  public.leads,
-  public.lead_stage_history,
-  public.pipeline_stages,
-  public.vertical_configs
-to authenticated;
-
-drop trigger if exists leads_set_updated_at on public.leads;
-create trigger leads_set_updated_at before update on public.leads
-for each row execute function private.set_updated_at();
-
-drop trigger if exists pipeline_stages_set_updated_at on public.pipeline_stages;
-create trigger pipeline_stages_set_updated_at before update on public.pipeline_stages
-for each row execute function private.set_updated_at();
-
-drop trigger if exists vertical_configs_set_updated_at on public.vertical_configs;
-create trigger vertical_configs_set_updated_at before update on public.vertical_configs
-for each row execute function private.set_updated_at();
-
-notify pgrst, 'reload schema';
-
-
--- ===========================================================================
--- ORIGEN: supabase/migrations/20261126040000_extend_reset_workspace_data.sql
--- ===========================================================================
-
--- ===========================================================================
--- NEXUS NETWORK CRM · Extensión del reinicio de datos del workspace
+-- ---------------------------------------------------------------------------
+-- 9. Coherencia de ambito en actividades y eventos
 --
--- La función reset_workspace_data se creó antes de que existieran las tablas
--- leads, lead_stage_history, calendar_events, pipeline_stages y
--- vertical_configs. Con el esquema actual, reiniciar el workspace dejaba:
---
---   · leads huérfanos, porque leads.contact_id apunta a contacts con
---     ON DELETE SET NULL: al borrarse los contactos, los leads seguían
---     existiendo sin persona asociada.
---   · lead_stage_history, que colgaba de esos leads.
---   · calendar_events, que nunca se han borrado en un reinicio.
---
--- Esta migración redefine la función para que el reinicio sea realmente
--- limpio. No toca las tablas de configuración (pipeline_stages y
--- vertical_configs): esas son estructura del negocio, no datos de actividad.
--- ===========================================================================
-
-create or replace function public.reset_workspace_data(p_workspace_id uuid)
-returns text
+-- Un contacto o un lead referenciado debe pertenecer a la MISMA cartera
+-- (partner_id) que el registro que los referencia. Sin esta comprobacion,
+-- una actividad de una cartera podria colgar de un lead de otra.
+-- ---------------------------------------------------------------------------
+create or replace function private.check_record_scope()
+returns trigger
 language plpgsql
 security definer
 set search_path = ''
-as $function$
-declare
-  v_user_id uuid;
+as $$
 begin
-  v_user_id := auth.uid();
-
-  if v_user_id is null then
-    raise exception 'Authentication required';
-  end if;
-
-  if not exists (
-    select 1
-    from public.workspace_members wm
-    where wm.workspace_id = p_workspace_id
-      and wm.user_id = v_user_id
-      and wm.role = 'owner'
+  if new.contact_id is not null and exists (
+    select 1 from public.contacts c
+    where c.id = new.contact_id
+      and c.owner_id = new.owner_id
+      and c.partner_id is distinct from new.partner_id
   ) then
-    raise exception 'Only the workspace owner can reset workspace data';
+    raise exception 'The referenced contact belongs to a different portfolio';
   end if;
 
-  -- Historial y entidades en cascada: primero los hijos.
-  delete from public.lead_stage_history
-  where workspace_id = p_workspace_id;
+  if new.lead_id is not null and exists (
+    select 1 from public.leads l
+    where l.id = new.lead_id
+      and l.owner_id = new.owner_id
+      and l.partner_id is distinct from new.partner_id
+  ) then
+    raise exception 'The referenced lead belongs to a different portfolio';
+  end if;
 
-  delete from public.leads
-  where workspace_id = p_workspace_id;
-
-  delete from public.calendar_events
-  where workspace_id = p_workspace_id;
-
-  delete from public.nba_recommendation_events
-  where workspace_id = p_workspace_id;
-
-  delete from public.activities
-  where workspace_id = p_workspace_id;
-
-  delete from public.tasks
-  where workspace_id = p_workspace_id;
-
-  delete from public.opportunities
-  where workspace_id = p_workspace_id;
-
-  delete from public.contacts
-  where workspace_id = p_workspace_id;
-
-  delete from public.workspace_invitations
-  where workspace_id = p_workspace_id;
-
-  return 'ok';
+  return new;
 end;
-$function$;
+$$;
 
-revoke all on function public.reset_workspace_data(uuid) from public;
-revoke all on function public.reset_workspace_data(uuid) from anon;
-grant execute on function public.reset_workspace_data(uuid) to authenticated;
+revoke all on function private.check_record_scope() from public, anon, authenticated;
 
-notify pgrst, 'reload schema';
+create trigger activities_scope_check
+before insert or update of partner_id, contact_id, lead_id on public.activities
+for each row execute function private.check_record_scope();
+
+create trigger calendar_events_scope_check
+before insert or update of partner_id, contact_id, lead_id on public.calendar_events
+for each row execute function private.check_record_scope();
+
+-- ---------------------------------------------------------------------------
+-- 10. Triggers de updated_at
+-- ---------------------------------------------------------------------------
+do $$
+declare
+  table_name text;
+begin
+  foreach table_name in array array[
+    'profiles','teams','partners','contacts','pipeline_stages','leads',
+    'activities','calendar_events','network_metrics'
+  ]
+  loop
+    execute format(
+      'create trigger %I before update on public.%I for each row execute function private.set_updated_at()',
+      table_name || '_set_updated_at',
+      table_name
+    );
+  end loop;
+end;
+$$;
+
+
+-- ===========================================================================
+-- ORIGEN: supabase/migrations/20261203120000_rls_policies.sql
+-- ===========================================================================
+
+-- ===========================================================================
+-- NEXUS NETWORK CRM · 20261203120000_rls_policies.sql
+--
+-- Row Level Security: la privacidad se resuelve AQUI, no en el frontend.
+--
+-- Matriz de acceso:
+--
+--   tabla                 titular de red        socio (login)         tercero
+--   --------------------  -------------------  --------------------  ---------
+--   profiles             solo el propio       solo el propio        nada
+--   teams                toda la red          toda la red           nada
+--   partners             toda su red          el + su subarbol      nada
+--   contacts             solo su cartera      solo su cartera       nada
+--   leads                solo su cartera      solo su cartera       nada
+--   lead_stage_history   solo su cartera      solo su cartera       nada
+--   activities           solo su cartera      solo su cartera       nada
+--   calendar_events      solo su cartera      solo su cartera       nada
+--   pipeline_stages      toda la red          toda la red           nada
+--   network_metrics      su red + subarbols   su subarbol           nada
+--   suppression_records  su red + subarbols   su subarbol           nada
+--   audit_logs           solo su red          nada                  nada
+--
+-- "Su cartera" se resuelve con private.owned_partner_ids(auth.uid()):
+-- unico nodo de socio cuyo login es el usuario. Un socio ancestro NO
+-- aparece en esa lista, por lo que no puede leer los leads de un tercero.
+-- ===========================================================================
+
+-- ---------------------------------------------------------------------------
+-- 1. Activar RLS en todas las tablas
+-- ---------------------------------------------------------------------------
+alter table public.profiles enable row level security;
+alter table public.teams enable row level security;
+alter table public.partners enable row level security;
+alter table public.contacts enable row level security;
+alter table public.pipeline_stages enable row level security;
+alter table public.leads enable row level security;
+alter table public.lead_stage_history enable row level security;
+alter table public.activities enable row level security;
+alter table public.calendar_events enable row level security;
+alter table public.network_metrics enable row level security;
+alter table public.suppression_records enable row level security;
+alter table public.audit_logs enable row level security;
+
+-- ---------------------------------------------------------------------------
+-- 2. Perfiles
+-- ---------------------------------------------------------------------------
+create policy profiles_select_own on public.profiles
+for select to authenticated using (id = (select auth.uid()));
+
+create policy profiles_update_own on public.profiles
+for update to authenticated using (id = (select auth.uid()))
+with check (id = (select auth.uid()));
+
+-- ---------------------------------------------------------------------------
+-- 3. Equipos: datos organizativos, visibles para toda la red
+-- ---------------------------------------------------------------------------
+create policy teams_select_network on public.teams
+for select to authenticated using (
+  owner_id in (
+    select p.owner_id from public.partners p
+    where p.auth_user_id = (select auth.uid())
+      and p.deleted_at is null
+  )
+);
+
+create policy teams_insert_owner on public.teams
+for insert to authenticated with check (owner_id = (select auth.uid()));
+
+create policy teams_update_owner on public.teams
+for update to authenticated using (owner_id = (select auth.uid()))
+with check (owner_id = (select auth.uid()));
+
+create policy teams_delete_owner on public.teams
+for delete to authenticated using (
+  owner_id = (select auth.uid()) and deleted_at is not null
+);
+
+-- ---------------------------------------------------------------------------
+-- 4. Socios: el titular ve su red, un socio ve su nodo y su subarbol
+-- ---------------------------------------------------------------------------
+create policy partners_select_scope on public.partners
+for select to authenticated using (
+  id in (select partner_id from private.visible_partner_ids((select auth.uid())))
+);
+
+create policy partners_insert_owner on public.partners
+for insert to authenticated with check (owner_id = (select auth.uid()));
+
+create policy partners_update_owner on public.partners
+for update to authenticated using (owner_id = (select auth.uid()))
+with check (owner_id = (select auth.uid()));
+
+create policy partners_delete_owner on public.partners
+for delete to authenticated using (
+  owner_id = (select auth.uid()) and deleted_at is not null
+);
+
+-- ---------------------------------------------------------------------------
+-- 5. Contactos: cartera privada
+-- ---------------------------------------------------------------------------
+create policy contacts_select_own on public.contacts
+for select to authenticated using (
+  partner_id in (select partner_id from private.owned_partner_ids((select auth.uid())))
+);
+
+create policy contacts_insert_own on public.contacts
+for insert to authenticated with check (
+  partner_id in (select partner_id from private.owned_partner_ids((select auth.uid())))
+);
+
+create policy contacts_update_own on public.contacts
+for update to authenticated using (
+  partner_id in (select partner_id from private.owned_partner_ids((select auth.uid())))
+)
+with check (
+  partner_id in (select partner_id from private.owned_partner_ids((select auth.uid())))
+);
+
+create policy contacts_delete_own on public.contacts
+for delete to authenticated using (
+  partner_id in (select partner_id from private.owned_partner_ids((select auth.uid())))
+);
+
+-- ---------------------------------------------------------------------------
+-- 6. Leads: cartera privada
+-- ---------------------------------------------------------------------------
+create policy leads_select_own on public.leads
+for select to authenticated using (
+  partner_id in (select partner_id from private.owned_partner_ids((select auth.uid())))
+);
+
+create policy leads_insert_own on public.leads
+for insert to authenticated with check (
+  partner_id in (select partner_id from private.owned_partner_ids((select auth.uid())))
+);
+
+create policy leads_update_own on public.leads
+for update to authenticated using (
+  partner_id in (select partner_id from private.owned_partner_ids((select auth.uid())))
+)
+with check (
+  partner_id in (select partner_id from private.owned_partner_ids((select auth.uid())))
+);
+
+create policy leads_delete_own on public.leads
+for delete to authenticated using (
+  partner_id in (select partner_id from private.owned_partner_ids((select auth.uid())))
+);
+
+-- ---------------------------------------------------------------------------
+-- 7. Historico de etapas: existe con el lead, y con su cartera
+-- ---------------------------------------------------------------------------
+create policy lead_stage_history_select_own on public.lead_stage_history
+for select to authenticated using (
+  exists (
+    select 1
+    from public.leads l
+    where l.id = lead_stage_history.lead_id
+      and l.owner_id = lead_stage_history.owner_id
+      and l.partner_id in (
+        select partner_id from private.owned_partner_ids((select auth.uid()))
+      )
+  )
+);
+
+-- ---------------------------------------------------------------------------
+-- 8. Actividades y calendario: misma cartera que su lead o contacto
+-- ---------------------------------------------------------------------------
+create policy activities_select_own on public.activities
+for select to authenticated using (
+  partner_id in (select partner_id from private.owned_partner_ids((select auth.uid())))
+);
+
+create policy activities_insert_own on public.activities
+for insert to authenticated with check (
+  partner_id in (select partner_id from private.owned_partner_ids((select auth.uid())))
+);
+
+create policy activities_update_own on public.activities
+for update to authenticated using (
+  partner_id in (select partner_id from private.owned_partner_ids((select auth.uid())))
+)
+with check (
+  partner_id in (select partner_id from private.owned_partner_ids((select auth.uid())))
+);
+
+create policy activities_delete_own on public.activities
+for delete to authenticated using (
+  partner_id in (select partner_id from private.owned_partner_ids((select auth.uid())))
+);
+
+create policy calendar_events_select_own on public.calendar_events
+for select to authenticated using (
+  partner_id in (select partner_id from private.owned_partner_ids((select auth.uid())))
+);
+
+create policy calendar_events_insert_own on public.calendar_events
+for insert to authenticated with check (
+  partner_id in (select partner_id from private.owned_partner_ids((select auth.uid())))
+);
+
+create policy calendar_events_update_own on public.calendar_events
+for update to authenticated using (
+  partner_id in (select partner_id from private.owned_partner_ids((select auth.uid())))
+)
+with check (
+  partner_id in (select partner_id from private.owned_partner_ids((select auth.uid())))
+);
+
+create policy calendar_events_delete_own on public.calendar_events
+for delete to authenticated using (
+  partner_id in (select partner_id from private.owned_partner_ids((select auth.uid())))
+);
+
+-- ---------------------------------------------------------------------------
+-- 9. Etapas del pipeline: configuracion de la red, no dato personal
+-- ---------------------------------------------------------------------------
+create policy pipeline_stages_select_network on public.pipeline_stages
+for select to authenticated using (
+  owner_id in (
+    select p.owner_id from public.partners p
+    where p.auth_user_id = (select auth.uid())
+      and p.deleted_at is null
+  )
+);
+
+create policy pipeline_stages_insert_owner on public.pipeline_stages
+for insert to authenticated with check (owner_id = (select auth.uid()));
+
+create policy pipeline_stages_update_owner on public.pipeline_stages
+for update to authenticated using (owner_id = (select auth.uid()))
+with check (owner_id = (select auth.uid()));
+
+create policy pipeline_stages_delete_owner on public.pipeline_stages
+for delete to authenticated using (owner_id = (select auth.uid()));
+
+-- ---------------------------------------------------------------------------
+-- 10. Metricas agregadas: solo dentro del ambito del lector
+-- ---------------------------------------------------------------------------
+create policy network_metrics_select_scope on public.network_metrics
+for select to authenticated using (
+  group_partner_id in (
+    select partner_id from private.visible_partner_ids((select auth.uid()))
+  )
+);
+
+create policy network_metrics_insert_owner on public.network_metrics
+for insert to authenticated with check (owner_id = (select auth.uid()));
+
+create policy network_metrics_update_owner on public.network_metrics
+for update to authenticated using (owner_id = (select auth.uid()))
+with check (owner_id = (select auth.uid()));
+
+create policy network_metrics_delete_owner on public.network_metrics
+for delete to authenticated using (owner_id = (select auth.uid()));
+
+-- ---------------------------------------------------------------------------
+-- 11. Registro de supresiones
+-- ---------------------------------------------------------------------------
+create policy suppression_records_select_scope on public.suppression_records
+for select to authenticated using (
+  group_partner_id is null
+  or group_partner_id in (
+    select partner_id from private.visible_partner_ids((select auth.uid()))
+  )
+);
+
+create policy suppression_records_insert_owner on public.suppression_records
+for insert to authenticated with check (owner_id = (select auth.uid()));
+
+create policy suppression_records_update_owner on public.suppression_records
+for update to authenticated using (owner_id = (select auth.uid()))
+with check (owner_id = (select auth.uid()));
+
+create policy suppression_records_delete_owner on public.suppression_records
+for delete to authenticated using (owner_id = (select auth.uid()));
+
+-- ---------------------------------------------------------------------------
+-- 12. Auditoria: solo el titular de la red, y solo se inserta
+-- ---------------------------------------------------------------------------
+create policy audit_logs_select_owner on public.audit_logs
+for select to authenticated using (owner_id = (select auth.uid()));
+
+create policy audit_logs_insert_actor on public.audit_logs
+for insert to authenticated with check (actor_user_id = (select auth.uid()));
+
+-- ---------------------------------------------------------------------------
+-- 13. Privilegios
+-- ---------------------------------------------------------------------------
+revoke all on all tables in schema public from anon, public;
+revoke all on all sequences in schema public from anon, public;
+
+grant usage on schema public to authenticated;
+grant select, insert, update, delete on
+  public.profiles,
+  public.teams,
+  public.partners,
+  public.contacts,
+  public.pipeline_stages,
+  public.leads,
+  public.lead_stage_history,
+  public.activities,
+  public.calendar_events,
+  public.network_metrics,
+  public.suppression_records,
+  public.audit_logs
+to authenticated;
+
+grant usage, select on all sequences in schema public to authenticated;
+
+-- La capa private solo se usa desde funciones concretas, con EXECUTE acotado.
+grant usage on schema private to authenticated;
+
+
+-- ===========================================================================
+-- ORIGEN: supabase/migrations/20261203130000_seed_owner_and_stages.sql
+-- ===========================================================================
+
+-- ===========================================================================
+-- NEXUS NETWORK CRM · 20261203130000_seed_owner_and_stages.sql
+--
+-- Siembra minima e idempotente:
+--   1. Perfiles de los usuarios de autenticacion ya existentes.
+--   2. El nodo raiz de socios del titular de la red (su propia cartera).
+--   3. Las etapas de pipeline por vertical.
+--
+-- El nodo raiz es lo que hace que el titular tenga una cartera propia: sus
+-- leads cuelgan de el. Los socios pendientes de alta cuelgan de ese nodo
+-- mediante sponsor_id, y cada uno tiene su propia cartera.
+-- ===========================================================================
+
+-- ---------------------------------------------------------------------------
+-- 1. Perfiles de los usuarios existentes
+-- ---------------------------------------------------------------------------
+insert into public.profiles (id, display_name, role)
+select
+  u.id,
+  nullif(trim(u.raw_user_meta_data ->> 'full_name'), ''),
+  coalesce(registry.role, 'partner'::public.account_role)
+from auth.users u
+left join private.account_registry registry
+  on registry.email = lower(trim(u.email))
+on conflict (id) do nothing;
+
+-- ---------------------------------------------------------------------------
+-- 2. Nodo raiz de la red
+-- ---------------------------------------------------------------------------
+insert into public.partners (owner_id, auth_user_id, display_name, status, joined_on)
+select
+  owner.id,
+  owner.id,
+  coalesce(nullif(trim(owner.raw_user_meta_data ->> 'full_name'), ''), 'Titular de la red'),
+  'active',
+  current_date
+from auth.users owner
+join private.account_registry registry
+  on registry.email = lower(trim(owner.email))
+ and registry.role = 'owner'
+where not exists (
+  select 1
+  from public.partners p
+  where p.owner_id = owner.id
+    and p.auth_user_id = owner.id
+    and p.deleted_at is null
+);
+
+-- ---------------------------------------------------------------------------
+-- 3. Etapas de pipeline por vertical
+-- ---------------------------------------------------------------------------
+insert into public.pipeline_stages (owner_id, service_vertical, name, position, is_won, is_lost)
+select
+  owner.id,
+  stage.vertical,
+  stage.name,
+  stage.position,
+  stage.is_won,
+  stage.is_lost
+from auth.users owner
+join private.account_registry registry
+  on registry.email = lower(trim(owner.email))
+ and registry.role = 'owner'
+cross join lateral (
+  values
+    ('energy'::public.service_vertical, 'Contacto inicial', 0, false, false),
+    ('energy'::public.service_vertical, 'Presupuesto enviado', 1, false, false),
+    ('energy'::public.service_vertical, 'Contrato firmado', 2, false, false),
+    ('energy'::public.service_vertical, 'Instalacion en curso', 3, false, false),
+    ('energy'::public.service_vertical, 'Operacion activa', 4, true, false),
+    ('energy'::public.service_vertical, 'Perdido', 5, false, true),
+
+    ('insurance'::public.service_vertical, 'Contacto inicial', 0, false, false),
+    ('insurance'::public.service_vertical, 'Cotizacion enviada', 1, false, false),
+    ('insurance'::public.service_vertical, 'Propuesta enviada', 2, false, false),
+    ('insurance'::public.service_vertical, 'Poliza contratada', 3, true, false),
+    ('insurance'::public.service_vertical, 'Perdido', 4, false, true),
+
+    ('security'::public.service_vertical, 'Contacto inicial', 0, false, false),
+    ('security'::public.service_vertical, 'Visita tecnica', 1, false, false),
+    ('security'::public.service_vertical, 'Propuesta enviada', 2, false, false),
+    ('security'::public.service_vertical, 'Instalacion en curso', 3, false, false),
+    ('security'::public.service_vertical, 'Operacion activa', 4, true, false),
+    ('security'::public.service_vertical, 'Perdido', 5, false, true),
+
+    ('other'::public.service_vertical, 'Nuevo', 0, false, false),
+    ('other'::public.service_vertical, 'En seguimiento', 1, false, false),
+    ('other'::public.service_vertical, 'Propuesta enviada', 2, false, false),
+    ('other'::public.service_vertical, 'Cerrado ganado', 3, true, false),
+    ('other'::public.service_vertical, 'Perdido', 4, false, true)
+) as stage(vertical, name, position, is_won, is_lost)
+on conflict do nothing;
+
+
+-- ===========================================================================
+-- ORIGEN: supabase/migrations/20261203140000_fix_metric_suppression_constraint.sql
+-- ===========================================================================
+
+-- ===========================================================================
+-- NEXUS NETWORK CRM · 20261203140000_fix_metric_suppression_constraint.sql
+--
+-- Correccion de la constraint network_metrics_small_group_hides_everything.
+--
+-- La primera version estaba escrita con la logica invertida: exigia que los
+-- agregados fuesen nulos salvo cuando el grupo estaba suprimido, de modo que
+-- un grupo valido (5 socios, 10 leads) era rechazado y un grupo suprimido
+-- (cohort_size nulo) podia llevar agregados publicados.
+--
+-- La regla correcta es la que se impone aqui:
+--   - si el grupo esta suprimido (cohort_size null o 0), NINGUN agregado se
+--     publica: no se puede publicar el total de algo que se ha ocultado;
+--   - si el grupo esta publicado (cohort_size >= 5), los agregados se
+--     publican segun sus propias reglas (0 o >= 5).
+-- ===========================================================================
+
+alter table public.network_metrics
+  drop constraint if exists network_metrics_small_group_hides_everything;
+
+alter table public.network_metrics
+  add constraint network_metrics_small_group_hides_everything check (
+    case
+      when cohort_size is null or cohort_size = 0
+        then aggregate_leads is null
+         and aggregate_conversions is null
+         and aggregate_volume is null
+      else true
+    end
+  );
+
+comment on constraint network_metrics_small_group_hides_everything on public.network_metrics is
+  'Regla k-anonima de grupo: si la cohorte esta suprimida, ningun agregado se publica.';
 

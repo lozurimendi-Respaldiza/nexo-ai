@@ -1,0 +1,32 @@
+﻿PASA  sesiones reales abiertas (titular, socio A, socio B)
+PASA  el socio A puede crear un lead en su cartera  -> HTTP 201
+PASA  el socio B puede crear un lead en su cartera  -> HTTP 201
+PASA  el titular puede crear un lead en su cartera  -> HTTP 201
+PASA  el socio A ve 1 lead: el suyo  -> ve 1
+PASA  el socio A NO ve el lead del socio B  -> ve ["Lead de prueba del socio A"]
+PASA  el socio B ve 1 lead: el suyo  -> ve 1
+PASA  el titular NO ve los leads de sus socios (ni de su hijo directo)  -> ve ["Lead de prueba del titular"]
+PASA  el titular ve solo su propia cartera  -> ve 1
+PASA  el socio A ve la estructura de su subarbol (socio B)  -> ve ["TEST-A","TEST-B"]
+PASA  el socio A no ve contactos de otras carteras  -> ve 0
+PASA  el socio A NO puede insertar un lead en la cartera del socio B  -> HTTP 403
+PASA  el socio A NO puede modificar un lead del socio B  -> HTTP 200
+PASA  una actividad no puede colgar de un lead de otra cartera  -> HTTP 400
+PASA  k=5: no se puede publicar un grupo con menos de 5 socios (cohort_size = 3)  -> SQL 400: {"message":"Failed to run sql query: ERROR:  23514: new row for relation \"network_metrics\" violates check con
+PASA  k=5: no se puede publicar un recuento de 1 a 4 leads (aggregate_leads = 3)  -> SQL 400: {"message":"Failed to run sql query: ERROR:  23514: new row for relation \"network_metrics\" violates check con
+PASA  k=5: con el grupo suprimido tampoco se publican los agregados  -> SQL 400: {"message":"Failed to run sql query: ERROR:  23514: new row for relation \"network_metrics\" violates check con
+PASA  k=5: un grupo de 5 socios con 10 leads si se puede publicar
+PASA  k=5: no se puede publicar volumen si el recuento de leads no esta publicado  -> SQL 400: {"message":"Failed to run sql query: ERROR:  23514: new row for relation \"network_metrics\" violates check con
+PASA  k=5: un volumen con cohorte y leads publicados si se admite
+PASA  el arbol de socios no admite ciclos (el hijo pasa a ser patrocinador del padre)  -> SQL 400: {"message":"Failed to run sql query: ERROR:  P0001: Partner hierarchy cannot contain a cycle\nCONTEXT:  PL/pgSQ
+PASA  tras el intento de ciclo, el patrocinio original se mantiene  -> sponsor_id=77d8b247-3bf4-4bc5-9643-bd0d819639fb
+PASA  el socio A puede mover su lead a otra etapa  -> HTTP 200
+PASA  el cambio de etapa queda registrado en el historico del socio  -> 2 entradas
+PASA  el socio B no ve el historico de los leads de otro socio  -> 1 entradas propias, 0 ajenas
+PASA  el historico de etapas no se puede modificar  -> SQL 400: {"message":"Failed to run sql query: ERROR:  P0001: lead_stage_history is append-only and cannot be UPDATE\nCON
+PASA  el historico de etapas no se puede borrar  -> SQL 400: {"message":"Failed to run sql query: ERROR:  P0001: lead_stage_history is append-only and cannot be DELETE\nCON
+PASA  el alta de una cuenta no autorizada se rechaza
+
+28/28 comprobaciones superadas
+
+Escenario montado: ow***@nexus-test.local, so***@nexus-test.local, so***@nexus-test.local

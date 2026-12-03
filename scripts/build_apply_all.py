@@ -1,6 +1,6 @@
-"""Genera supabase/apply-all.sql: las cuatro migraciones de la Fase 1
-concatenadas en orden, para poder aplicarlas de una sola vez desde el SQL
-Editor del panel de Supabase.
+"""Genera supabase/apply-all.sql: las migraciones vigentes concatenadas en
+orden, para poder aplicarlas de una sola vez desde el SQL Editor del panel de
+Supabase (via que no necesita credenciales de administracion).
 
 Uso: python scripts/build_apply_all.py
 """
@@ -10,31 +10,36 @@ import os
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MIGRATIONS = [
-    "20261126010000_reconcile_schema_drift.sql",
-    "20261126020000_add_nba_recommendation_transition.sql",
-    "20261126030000_add_portfolio_ownership_and_leads.sql",
-    "20261126040000_extend_reset_workspace_data.sql",
+    "20261203090000_reset_proyecto_b.sql",
+    "20261203100000_core_schema.sql",
+    "20261203110000_privacy_functions.sql",
+    "20261203120000_rls_policies.sql",
+    "20261203130000_seed_owner_and_stages.sql",
+    "20261203140000_fix_metric_suppression_constraint.sql",
 ]
 
 HEADER = """-- ===========================================================================
--- NEXUS NETWORK CRM · Aplicacion de las migraciones de la Fase 1
+-- NEXUS NETWORK CRM · Aplicacion del esquema canonico (proyecto B)
 --
--- Este fichero es la concatenacion, en orden, de las cuatro migraciones
--- pendientes. Se genera con:
+-- Este fichero es la concatenacion, en orden, de las migraciones vigentes.
+-- Se genera con:
 --     python scripts/build_apply_all.py
 --
 -- COMO APLICARLO (una unica vez):
---   1. Panel de Supabase > SQL Editor > New query.
+--   1. Panel de Supabase > proyecto nexus-network-crm > SQL Editor > New query.
 --   2. Pegar este contenido entero.
 --   3. Run.
 --   4. Comprobar que la consulta termina sin error y que aparece
 --      "Success. No rows returned".
 --
--- Es idempotente: se puede volver a ejecutar sin romper nada. Aun asi, tras
+-- Es idempotente: la primera migracion reinicia el esquema publico, de modo
+-- que se puede volver a ejecutar sin dejar el esquema a medias. Aun asi, tras
 -- aplicarlo conviene verificar con:
---     node scripts/verify_schema_public.mjs
+--     node scripts/verify_privacy_b.mjs
 --
--- PROYECTO: tzggnlbpyuqfrukbpwuk
+-- ATENCION: el reinicio borra los datos de negocio del esquema publico.
+--
+-- PROYECTO: ilnmpnmynuffbakviaia
 -- ===========================================================================
 
 

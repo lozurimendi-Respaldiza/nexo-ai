@@ -1,0 +1,1750 @@
+﻿
+===== MIGRACIONES APLICADAS =====
+[
+  {
+    "version": "20261126131246",
+    "name": "initial_private_data_model",
+    "statements": [
+      "\ncreate extension if not exists pgcrypto;\n\ncreate schema if not exists private;\nrevoke all on schema private from public, anon, authenticated;\n\ncreate type public.service_vertical as enum ('energy','insurance','security','other');\ncreate type public.contact_status as enum ('lead','prospect','customer','inactive');\ncreate type public.partner_status as enum ('active','inactive','pending');\ncreate type public.activity_type as enum ('call','email','meeting','task','note','other');\ncreate type public.metric_source as enum ('manual','voluntary');\n\ncreate table public.profiles (\n  id uuid primary key references auth.users(id) on delete cascade,\n  display_name text,\n  created_at timestamptz not null default now(),\n  updated_at timestamptz not null default now()\n);\n\ncreate table public.partners (\n  id uuid primary key default gen_random_uuid(),\n  owner_id uuid not null references auth.users(id) on delete cascade,\n  sponsor_id uuid,\n  display_name text not null check (char_length(trim(display_name)) between 1 and 160),\n  partner_code text,\n  status public.partner_status not null default 'active',\n  joined_on date,\n  notes text,\n  created_at timestamptz not null default now(),\n  updated_at timestamptz not null default now(),\n  deleted_at timestamptz,\n  deleted_by uuid references auth.users(id) on delete set null,\n  deletion_reason text,\n  constraint partners_owner_id_id_unique unique (owner_id,id),\n  constraint partners_sponsor_same_owner_fk foreign key (owner_id,sponsor_id)\n    references public.partners(owner_id,id) on delete restrict,\n  constraint partners_not_own_sponsor check (sponsor_id is null or sponsor_id <> id),\n  constraint partners_code_owner_unique unique (owner_id,partner_code)\n);\n\ncreate table public.contacts (\n  id uuid primary key default gen_random_uuid(),\n  owner_id uuid not null references auth.users(id) on delete cascade,\n  full_name text not null check (char_length(trim(full_name)) between 1 and 200),\n  email text,\n  phone text,\n  company text,\n  source text,\n  status public.contact_status not null default 'lead',\n  service_vertical public.service_vertical not null default 'other',\n  purpose text,\n  legal_basis text,\n  consent_at timestamptz,\n  objection_at timestamptz,\n  retention_until date,\n  do_not_contact boolean not null default false,\n  notes text,\n  created_at timestamptz not null default now(),\n  updated_at timestamptz not null default now(),\n  deleted_at timestamptz,\n  deleted_by uuid references auth.users(id) on delete set null,\n  deletion_reason text,\n  constraint contacts_owner_id_id_unique unique (owner_id,id)\n);\n\ncreate table public.pipeline_stages (\n  id uuid primary key default gen_random_uuid(),\n  owner_id uuid not null references auth.users(id) on delete cascade,\n  service_vertical public.service_vertical not null,\n  name text not null check (char_length(trim(name)) between 1 and 80),\n  position integer not null check (position >= 0),\n  is_won boolean not null default false,\n  is_lost boolean not null default false,\n  is_active boolean not null default true,\n  created_at timestamptz not null default now(),\n  updated_at timestamptz not null default now(),\n  constraint pipeline_stages_owner_id_id_unique unique (owner_id,id),\n  constraint pipeline_stages_position_unique unique (owner_id,service_vertical,position),\n  constraint pipeline_stages_terminal_exclusive check (not (is_won and is_lost))\n);\n\ncreate table public.opportunities (\n  id uuid primary key default gen_random_uuid(),\n  owner_id uuid not null references auth.users(id) on delete cascade,\n  contact_id uuid,\n  partner_id uuid,\n  stage_id uuid not null,\n  title text not null check (char_length(trim(title)) between 1 and 200),\n  service_vertical public.service_vertical not null default 'other',\n  estimated_value numeric(14,2) check (estimated_value is null or estimated_value >= 0),\n  currency char(3) not null default 'EUR',\n  expected_close_date date,\n  next_action_at timestamptz,\n  next_action_description text,\n  closed_at timestamptz,\n  notes text,\n  created_at timestamptz not null default now(),\n  updated_at timestamptz not null default now(),\n  deleted_at timestamptz,\n  deleted_by uuid references auth.users(id) on delete set null,\n  deletion_reason text,\n  constraint opportunities_owner_id_id_unique unique (owner_id,id),\n  constraint opportunities_contact_same_owner_fk foreign key (owner_id,contact_id)\n    references public.contacts(owner_id,id) on delete restrict,\n  constraint opportunities_partner_same_owner_fk foreign key (owner_id,partner_id)\n    references public.partners(owner_id,id) on delete restrict,\n  constraint opportunities_stage_same_owner_fk foreign key (owner_id,stage_id)\n    references public.pipeline_stages(owner_id,id) on delete restrict\n);\n\ncreate table public.activities (\n  id uuid primary key default gen_random_uuid(),\n  owner_id uuid not null references auth.users(id) on delete cascade,\n  contact_id uuid,\n  opportunity_id uuid,\n  activity_type public.activity_type not null,\n  subject text not null check (char_length(trim(subject)) between 1 and 200),\n  description text,\n  scheduled_at timestamptz,\n  completed_at timestamptz,\n  created_at timestamptz not null default now(),\n  updated_at timestamptz not null default now(),\n  deleted_at timestamptz,\n  deleted_by uuid references auth.users(id) on delete set null,\n  deletion_reason text,\n  constraint activities_owner_id_id_unique unique (owner_id,id),\n  constraint activities_contact_same_owner_fk foreign key (owner_id,contact_id)\n    references public.contacts(owner_id,id) on delete restrict,\n  constraint activities_opportunity_same_owner_fk foreign key (owner_id,opportunity_id)\n    references public.opportunities(owner_id,id) on delete restrict,\n  constraint activities_has_related_record check (contact_id is not null or opportunity_id is not null or activity_type in ('task','note','other'))\n);\n\ncreate table public.calendar_events (\n  id uuid primary key default gen_random_uuid(),\n  owner_id uuid not null references auth.users(id) on delete cascade,\n  title text not null check (char_length(trim(title)) between 1 and 200),\n  description text,\n  starts_at timestamptz not null,\n  ends_at timestamptz not null,\n  contact_id uuid,\n  opportunity_id uuid,\n  created_at timestamptz not null default now(),\n  updated_at timestamptz not null default now(),\n  deleted_at timestamptz,\n  deleted_by uuid references auth.users(id) on delete set null,\n  deletion_reason text,\n  constraint calendar_events_owner_id_id_unique unique (owner_id,id),\n  constraint calendar_events_valid_range check (ends_at > starts_at),\n  constraint calendar_events_contact_same_owner_fk foreign key (owner_id,contact_id)\n    references public.contacts(owner_id,id) on delete restrict,\n  constraint calendar_events_opportunity_same_owner_fk foreign key (owner_id,opportunity_id)\n    references public.opportunities(owner_id,id) on delete restrict\n);\n\ncreate table public.network_metrics (\n  id uuid primary key default gen_random_uuid(),\n  owner_id uuid not null references auth.users(id) on delete cascade,\n  partner_id uuid,\n  period_start date not null,\n  period_end date not null,\n  source public.metric_source not null,\n  active_partners integer check (active_partners is null or active_partners >= 0),\n  aggregate_leads integer check (aggregate_leads is null or aggregate_leads >= 0),\n  aggregate_conversions integer check (aggregate_conversions is null or aggregate_conversions >= 0),\n  aggregate_volume numeric(14,2) check (aggregate_volume is null or aggregate_volume >= 0),\n  notes text,\n  created_at timestamptz not null default now(),\n  updated_at timestamptz not null default now(),\n  constraint network_metrics_period_valid check (period_end >= period_start),\n  constraint network_metrics_owner_id_id_unique unique (owner_id,id),\n  constraint network_metrics_partner_same_owner_fk foreign key (owner_id,partner_id)\n    references public.partners(owner_id,id) on delete restrict\n);\n\ncreate index partners_owner_sponsor_idx on public.partners(owner_id,sponsor_id) where deleted_at is null;\ncreate index contacts_owner_status_idx on public.contacts(owner_id,status) where deleted_at is null;\ncreate index contacts_owner_created_idx on public.contacts(owner_id,created_at desc) where deleted_at is null;\ncreate index opportunities_owner_stage_idx on public.opportunities(owner_id,stage_id) where deleted_at is null;\ncreate index opportunities_owner_next_action_idx on public.opportunities(owner_id,next_action_at) where deleted_at is null and next_action_at is not null;\ncreate index activities_owner_scheduled_idx on public.activities(owner_id,scheduled_at) where deleted_at is null;\ncreate index calendar_events_owner_starts_idx on public.calendar_events(owner_id,starts_at) where deleted_at is null;\ncreate index network_metrics_owner_period_idx on public.network_metrics(owner_id,period_start,period_end);\n\ncreate or replace function private.set_updated_at()\nreturns trigger\nlanguage plpgsql\nset search_path = ''\nas $$\nbegin\n  new.updated_at := now();\n  return new;\nend;\n$$;\n\nrevoke all on function private.set_updated_at() from public, anon, authenticated;\n\ncreate or replace function private.handle_new_auth_user()\nreturns trigger\nlanguage plpgsql\nsecurity definer\nset search_path = ''\nas $$\nbegin\n  insert into public.profiles (id, display_name)\n  values (new.id, nullif(trim(new.raw_user_meta_data ->> 'full_name'), ''))\n  on conflict (id) do nothing;\n  return new;\nend;\n$$;\n\nrevoke all on function private.handle_new_auth_user() from public, anon, authenticated;\n\ncreate trigger auth_user_profile_created\nafter insert on auth.users\nfor each row execute function private.handle_new_auth_user();\n\ndo $$\ndeclare\n  table_name text;\nbegin\n  foreach table_name in array array[\n    'profiles','partners','contacts','pipeline_stages','opportunities',\n    'activities','calendar_events','network_metrics'\n  ]\n  loop\n    execute format('create trigger %I before update on public.%I for each row execute function private.set_updated_at()', table_name || '_set_updated_at', table_name);\n  end loop;\nend;\n$$;\n\nalter table public.profiles enable row level security;\nalter table public.partners enable row level security;\nalter table public.contacts enable row level security;\nalter table public.pipeline_stages enable row level security;\nalter table public.opportunities enable row level security;\nalter table public.activities enable row level security;\nalter table public.calendar_events enable row level security;\nalter table public.network_metrics enable row level security;\n\ncreate policy profiles_select_own on public.profiles\nfor select to authenticated using (id = (select auth.uid()));\ncreate policy profiles_update_own on public.profiles\nfor update to authenticated using (id = (select auth.uid()))\nwith check (id = (select auth.uid()));\n\ncreate policy partners_select_own on public.partners\nfor select to authenticated using (owner_id = (select auth.uid()));\ncreate policy partners_insert_own on public.partners\nfor insert to authenticated with check (owner_id = (select auth.uid()));\ncreate policy partners_update_own on public.partners\nfor update to authenticated using (owner_id = (select auth.uid()))\nwith check (owner_id = (select auth.uid()));\ncreate policy partners_delete_own on public.partners\nfor delete to authenticated using (owner_id = (select auth.uid()));\n\ncreate policy contacts_select_own on public.contacts\nfor select to authenticated using (owner_id = (select auth.uid()));\ncreate policy contacts_insert_own on public.contacts\nfor insert to authenticated with check (owner_id = (select auth.uid()));\ncreate policy contacts_update_own on public.contacts\nfor update to authenticated using (owner_id = (select auth.uid()))\nwith check (owner_id = (select auth.uid()));\ncreate policy contacts_delete_own on public.contacts\nfor delete to authenticated using (owner_id = (select auth.uid()));\n\ncreate policy pipeline_stages_select_own on public.pipeline_stages\nfor select to authenticated using (owner_id = (select auth.uid()));\ncreate policy pipeline_stages_insert_own on public.pipeline_stages\nfor insert to authenticated with check (owner_id = (select auth.uid()));\ncreate policy pipeline_stages_update_own on public.pipeline_stages\nfor update to authenticated using (owner_id = (select auth.uid()))\nwith check (owner_id = (select auth.uid()));\ncreate policy pipeline_stages_delete_own on public.pipeline_stages\nfor delete to authenticated using (owner_id = (select auth.uid()));\n\ncreate policy opportunities_select_own on public.opportunities\nfor select to authenticated using (owner_id = (select auth.uid()));\ncreate policy opportunities_insert_own on public.opportunities\nfor insert to authenticated with check (owner_id = (select auth.uid()));\ncreate policy opportunities_update_own on public.opportunities\nfor update to authenticated using (owner_id = (select auth.uid()))\nwith check (owner_id = (select auth.uid()));\ncreate policy opportunities_delete_own on public.opportunities\nfor delete to authenticated using (owner_id = (select auth.uid()));\n\ncreate policy activities_select_own on public.activities\nfor select to authenticated using (owner_id = (select auth.uid()));\ncreate policy activities_insert_own on public.activities\nfor insert to authenticated with check (owner_id = (select auth.uid()));\ncreate policy activities_update_own on public.activities\nfor update to authenticated using (owner_id = (select auth.uid()))\nwith check (owner_id = (select auth.uid()));\ncreate policy activities_delete_own on public.activities\nfor delete to authenticated using (owner_id = (select auth.uid()));\n\ncreate policy calendar_events_select_own on public.calendar_events\nfor select to authenticated using (owner_id = (select auth.uid()));\ncreate policy calendar_events_insert_own on public.calendar_events\nfor insert to authenticated with check (owner_id = (select auth.uid()));\ncreate policy calendar_events_update_own on public.calendar_events\nfor update to authenticated using (owner_id = (select auth.uid()))\nwith check (owner_id = (select auth.uid()));\ncreate policy calendar_events_delete_own on public.calendar_events\nfor delete to authenticated using (owner_id = (select auth.uid()));\n\ncreate policy network_metrics_select_own on public.network_metrics\nfor select to authenticated using (owner_id = (select auth.uid()));\ncreate policy network_metrics_insert_own on public.network_metrics\nfor insert to authenticated with check (owner_id = (select auth.uid()));\ncreate policy network_metrics_update_own on public.network_metrics\nfor update to authenticated using (owner_id = (select auth.uid()))\nwith check (owner_id = (select auth.uid()));\ncreate policy network_metrics_delete_own on public.network_metrics\nfor delete to authenticated using (owner_id = (select auth.uid()));\n\nrevoke all on all tables in schema public from anon, public;\ngrant usage on schema public to authenticated;\ngrant select, insert, update, delete on\n  public.profiles, public.partners, public.contacts, public.pipeline_stages,\n  public.opportunities, public.activities, public.calendar_events, public.network_metrics\nto authenticated;\n\ncomment on table public.partners is 'Estructura de socios del propietario. No contiene leads ni cartera comercial privada de los socios.';\ncomment on table public.network_metrics is 'Indicadores agregados introducidos manualmente o voluntariamente. No almacenar registros individuales de leads de terceros.';\ncomment on table public.contacts is 'Contactos y leads exclusivamente del propietario autenticado; sujetos a finalidad, base jurídica, retención y oposición.';\n"
+    ]
+  },
+  {
+    "version": "20261126131314",
+    "name": "protect_network_aggregates_and_partner_tree",
+    "statements": [
+      "\nalter table public.network_metrics\n  drop constraint if exists network_metrics_partner_same_owner_fk,\n  drop column if exists partner_id,\n  drop column if exists notes;\n\nalter table public.network_metrics\n  add constraint network_metrics_aggregate_leads_suppressed\n    check (aggregate_leads is null or aggregate_leads = 0 or aggregate_leads >= 5),\n  add constraint network_metrics_aggregate_conversions_suppressed\n    check (aggregate_conversions is null or aggregate_conversions = 0 or aggregate_conversions >= 5),\n  add constraint network_metrics_volume_requires_cohort\n    check (aggregate_volume is null or (aggregate_leads is not null and aggregate_leads >= 5)),\n  add constraint network_metrics_conversions_not_above_leads\n    check (aggregate_conversions is null or aggregate_leads is null or aggregate_conversions <= aggregate_leads),\n  add constraint network_metrics_owner_period_source_unique\n    unique (owner_id, period_start, period_end, source);\n\ncreate or replace function private.prevent_partner_cycle()\nreturns trigger\nlanguage plpgsql\nset search_path = ''\nas $$\nbegin\n  if new.sponsor_id is null then\n    return new;\n  end if;\n\n  if new.owner_id is distinct from (select auth.uid()) then\n    raise exception 'Partner owner must match the authenticated user';\n  end if;\n\n  if exists (\n    with recursive sponsor_chain(id, sponsor_id) as (\n      select p.id, p.sponsor_id\n      from public.partners p\n      where p.owner_id = new.owner_id\n        and p.id = new.sponsor_id\n        and p.deleted_at is null\n      union all\n      select parent.id, parent.sponsor_id\n      from public.partners parent\n      join sponsor_chain child on parent.id = child.sponsor_id\n      where parent.owner_id = new.owner_id\n        and parent.deleted_at is null\n    )\n    select 1 from sponsor_chain where id = new.id\n  ) then\n    raise exception 'Partner hierarchy cannot contain a cycle';\n  end if;\n\n  return new;\nend;\n$$;\n\nrevoke all on function private.prevent_partner_cycle() from public, anon, authenticated;\n\ncreate trigger partners_prevent_cycle\nbefore insert or update of sponsor_id, owner_id\non public.partners\nfor each row execute function private.prevent_partner_cycle();\n\ncomment on table public.network_metrics is\n  'Indicadores agregados del conjunto de la red, introducidos manualmente o voluntariamente. Sin desglose por socio ni registros individuales; recuentos de 1 a 4 se suprimen.';\n"
+    ]
+  },
+  {
+    "version": "20261126131554",
+    "name": "lock_auth_to_single_owner",
+    "statements": [
+      "\ncreate table private.allowed_owner_emails (\n  email text primary key,\n  created_at timestamptz not null default now(),\n  constraint allowed_owner_emails_normalized check (email = lower(trim(email)))\n);\n\nrevoke all on table private.allowed_owner_emails from public, anon, authenticated;\n\ncreate or replace function private.guard_single_owner_auth_user()\nreturns trigger\nlanguage plpgsql\nsecurity definer\nset search_path = ''\nas $$\nbegin\n  if exists (select 1 from auth.users) then\n    raise exception 'NEXUS NETWORK CRM is configured for one owner only';\n  end if;\n\n  if new.email is null or not exists (\n    select 1\n    from private.allowed_owner_emails allowed\n    where allowed.email = lower(trim(new.email))\n  ) then\n    raise exception 'This email is not authorized to create the owner account';\n  end if;\n\n  return new;\nend;\n$$;\n\nrevoke all on function private.guard_single_owner_auth_user() from public, anon, authenticated;\n\ncreate trigger guard_single_owner_auth_user\nbefore insert on auth.users\nfor each row execute function private.guard_single_owner_auth_user();\n"
+    ]
+  },
+  {
+    "version": "20261126131650",
+    "name": "index_foreign_keys",
+    "statements": [
+      "\ncreate index activities_owner_contact_fk_idx on public.activities(owner_id,contact_id);\ncreate index activities_owner_opportunity_fk_idx on public.activities(owner_id,opportunity_id);\ncreate index activities_deleted_by_fk_idx on public.activities(deleted_by);\ncreate index calendar_events_owner_contact_fk_idx on public.calendar_events(owner_id,contact_id);\ncreate index calendar_events_owner_opportunity_fk_idx on public.calendar_events(owner_id,opportunity_id);\ncreate index calendar_events_deleted_by_fk_idx on public.calendar_events(deleted_by);\ncreate index contacts_deleted_by_fk_idx on public.contacts(deleted_by);\ncreate index opportunities_owner_contact_fk_idx on public.opportunities(owner_id,contact_id);\ncreate index opportunities_owner_partner_fk_idx on public.opportunities(owner_id,partner_id);\ncreate index opportunities_deleted_by_fk_idx on public.opportunities(deleted_by);\ncreate index partners_deleted_by_fk_idx on public.partners(deleted_by);\n"
+    ]
+  },
+  {
+    "version": "20261126143907",
+    "name": "suppress_small_active_partner_counts",
+    "statements": [
+      "alter table public.network_metrics\n  add constraint network_metrics_active_partners_suppressed\n  check (\n    active_partners is null\n    or active_partners = 0\n    or active_partners >= 5\n  );"
+    ]
+  }
+]
+
+===== TABLAS PUBLICAS =====
+[
+  {
+    "table_name": "activities",
+    "table_type": "BASE TABLE"
+  },
+  {
+    "table_name": "calendar_events",
+    "table_type": "BASE TABLE"
+  },
+  {
+    "table_name": "contacts",
+    "table_type": "BASE TABLE"
+  },
+  {
+    "table_name": "network_metrics",
+    "table_type": "BASE TABLE"
+  },
+  {
+    "table_name": "opportunities",
+    "table_type": "BASE TABLE"
+  },
+  {
+    "table_name": "partners",
+    "table_type": "BASE TABLE"
+  },
+  {
+    "table_name": "pipeline_stages",
+    "table_type": "BASE TABLE"
+  },
+  {
+    "table_name": "profiles",
+    "table_type": "BASE TABLE"
+  }
+]
+
+===== COLUMNAS (public + private) =====
+[
+  {
+    "table_schema": "private",
+    "table_name": "allowed_owner_emails",
+    "column_name": "email",
+    "data_type": "text",
+    "is_nullable": "NO",
+    "column_default": null
+  },
+  {
+    "table_schema": "private",
+    "table_name": "allowed_owner_emails",
+    "column_name": "created_at",
+    "data_type": "timestamp with time zone",
+    "is_nullable": "NO",
+    "column_default": "now()"
+  },
+  {
+    "table_schema": "public",
+    "table_name": "activities",
+    "column_name": "id",
+    "data_type": "uuid",
+    "is_nullable": "NO",
+    "column_default": "gen_random_uuid()"
+  },
+  {
+    "table_schema": "public",
+    "table_name": "activities",
+    "column_name": "owner_id",
+    "data_type": "uuid",
+    "is_nullable": "NO",
+    "column_default": null
+  },
+  {
+    "table_schema": "public",
+    "table_name": "activities",
+    "column_name": "contact_id",
+    "data_type": "uuid",
+    "is_nullable": "YES",
+    "column_default": null
+  },
+  {
+    "table_schema": "public",
+    "table_name": "activities",
+    "column_name": "opportunity_id",
+    "data_type": "uuid",
+    "is_nullable": "YES",
+    "column_default": null
+  },
+  {
+    "table_schema": "public",
+    "table_name": "activities",
+    "column_name": "activity_type",
+    "data_type": "USER-DEFINED",
+    "is_nullable": "NO",
+    "column_default": null
+  },
+  {
+    "table_schema": "public",
+    "table_name": "activities",
+    "column_name": "subject",
+    "data_type": "text",
+    "is_nullable": "NO",
+    "column_default": null
+  },
+  {
+    "table_schema": "public",
+    "table_name": "activities",
+    "column_name": "description",
+    "data_type": "text",
+    "is_nullable": "YES",
+    "column_default": null
+  },
+  {
+    "table_schema": "public",
+    "table_name": "activities",
+    "column_name": "scheduled_at",
+    "data_type": "timestamp with time zone",
+    "is_nullable": "YES",
+    "column_default": null
+  },
+  {
+    "table_schema": "public",
+    "table_name": "activities",
+    "column_name": "completed_at",
+    "data_type": "timestamp with time zone",
+    "is_nullable": "YES",
+    "column_default": null
+  },
+  {
+    "table_schema": "public",
+    "table_name": "activities",
+    "column_name": "created_at",
+    "data_type": "timestamp with time zone",
+    "is_nullable": "NO",
+    "column_default": "now()"
+  },
+  {
+    "table_schema": "public",
+    "table_name": "activities",
+    "column_name": "updated_at",
+    "data_type": "timestamp with time zone",
+    "is_nullable": "NO",
+    "column_default": "now()"
+  },
+  {
+    "table_schema": "public",
+    "table_name": "activities",
+    "column_name": "deleted_at",
+    "data_type": "timestamp with time zone",
+    "is_nullable": "YES",
+    "column_default": null
+  },
+  {
+    "table_schema": "public",
+    "table_name": "activities",
+    "column_name": "deleted_by",
+    "data_type": "uuid",
+    "is_nullable": "YES",
+    "column_default": null
+  },
+  {
+    "table_schema": "public",
+    "table_name": "activities",
+    "column_name": "deletion_reason",
+    "data_type": "text",
+    "is_nullable": "YES",
+    "column_default": null
+  },
+  {
+    "table_schema": "public",
+    "table_name": "calendar_events",
+    "column_name": "id",
+    "data_type": "uuid",
+    "is_nullable": "NO",
+    "column_default": "gen_random_uuid()"
+  },
+  {
+    "table_schema": "public",
+    "table_name": "calendar_events",
+    "column_name": "owner_id",
+    "data_type": "uuid",
+    "is_nullable": "NO",
+    "column_default": null
+  },
+  {
+    "table_schema": "public",
+    "table_name": "calendar_events",
+    "column_name": "title",
+    "data_type": "text",
+    "is_nullable": "NO",
+    "column_default": null
+  },
+  {
+    "table_schema": "public",
+    "table_name": "calendar_events",
+    "column_name": "description",
+    "data_type": "text",
+    "is_nullable": "YES",
+    "column_default": null
+  },
+  {
+    "table_schema": "public",
+    "table_name": "calendar_events",
+    "column_name": "starts_at",
+    "data_type": "timestamp with time zone",
+    "is_nullable": "NO",
+    "column_default": null
+  },
+  {
+    "table_schema": "public",
+    "table_name": "calendar_events",
+    "column_name": "ends_at",
+    "data_type": "timestamp with time zone",
+    "is_nullable": "NO",
+    "column_default": null
+  },
+  {
+    "table_schema": "public",
+    "table_name": "calendar_events",
+    "column_name": "contact_id",
+    "data_type": "uuid",
+    "is_nullable": "YES",
+    "column_default": null
+  },
+  {
+    "table_schema": "public",
+    "table_name": "calendar_events",
+    "column_name": "opportunity_id",
+    "data_type": "uuid",
+    "is_nullable": "YES",
+    "column_default": null
+  },
+  {
+    "table_schema": "public",
+    "table_name": "calendar_events",
+    "column_name": "created_at",
+    "data_type": "timestamp with time zone",
+    "is_nullable": "NO",
+    "column_default": "now()"
+  },
+  {
+    "table_schema": "public",
+    "table_name": "calendar_events",
+    "column_name": "updated_at",
+    "data_type": "timestamp with time zone",
+    "is_nullable": "NO",
+    "column_default": "now()"
+  },
+  {
+    "table_schema": "public",
+    "table_name": "calendar_events",
+    "column_name": "deleted_at",
+    "data_type": "timestamp with time zone",
+    "is_nullable": "YES",
+    "column_default": null
+  },
+  {
+    "table_schema": "public",
+    "table_name": "calendar_events",
+    "column_name": "deleted_by",
+    "data_type": "uuid",
+    "is_nullable": "YES",
+    "column_default": null
+  },
+  {
+    "table_schema": "public",
+    "table_name": "calendar_events",
+    "column_name": "deletion_reason",
+    "data_type": "text",
+    "is_nullable": "YES",
+    "column_default": null
+  },
+  {
+    "table_schema": "public",
+    "table_name": "contacts",
+    "column_name": "id",
+    "data_type": "uuid",
+    "is_nullable": "NO",
+    "column_default": "gen_random_uuid()"
+  },
+  {
+    "table_schema": "public",
+    "table_name": "contacts",
+    "column_name": "owner_id",
+    "data_type": "uuid",
+    "is_nullable": "NO",
+    "column_default": null
+  },
+  {
+    "table_schema": "public",
+    "table_name": "contacts",
+    "column_name": "full_name",
+    "data_type": "text",
+    "is_nullable": "NO",
+    "column_default": null
+  },
+  {
+    "table_schema": "public",
+    "table_name": "contacts",
+    "column_name": "email",
+    "data_type": "text",
+    "is_nullable": "YES",
+    "column_default": null
+  },
+  {
+    "table_schema": "public",
+    "table_name": "contacts",
+    "column_name": "phone",
+    "data_type": "text",
+    "is_nullable": "YES",
+    "column_default": null
+  },
+  {
+    "table_schema": "public",
+    "table_name": "contacts",
+    "column_name": "company",
+    "data_type": "text",
+    "is_nullable": "YES",
+    "column_default": null
+  },
+  {
+    "table_schema": "public",
+    "table_name": "contacts",
+    "column_name": "source",
+    "data_type": "text",
+    "is_nullable": "YES",
+    "column_default": null
+  },
+  {
+    "table_schema": "public",
+    "table_name": "contacts",
+    "column_name": "status",
+    "data_type": "USER-DEFINED",
+    "is_nullable": "NO",
+    "column_default": "'lead'::contact_status"
+  },
+  {
+    "table_schema": "public",
+    "table_name": "contacts",
+    "column_name": "service_vertical",
+    "data_type": "USER-DEFINED",
+    "is_nullable": "NO",
+    "column_default": "'other'::service_vertical"
+  },
+  {
+    "table_schema": "public",
+    "table_name": "contacts",
+    "column_name": "purpose",
+    "data_type": "text",
+    "is_nullable": "YES",
+    "column_default": null
+  },
+  {
+    "table_schema": "public",
+    "table_name": "contacts",
+    "column_name": "legal_basis",
+    "data_type": "text",
+    "is_nullable": "YES",
+    "column_default": null
+  },
+  {
+    "table_schema": "public",
+    "table_name": "contacts",
+    "column_name": "consent_at",
+    "data_type": "timestamp with time zone",
+    "is_nullable": "YES",
+    "column_default": null
+  },
+  {
+    "table_schema": "public",
+    "table_name": "contacts",
+    "column_name": "objection_at",
+    "data_type": "timestamp with time zone",
+    "is_nullable": "YES",
+    "column_default": null
+  },
+  {
+    "table_schema": "public",
+    "table_name": "contacts",
+    "column_name": "retention_until",
+    "data_type": "date",
+    "is_nullable": "YES",
+    "column_default": null
+  },
+  {
+    "table_schema": "public",
+    "table_name": "contacts",
+    "column_name": "do_not_contact",
+    "data_type": "boolean",
+    "is_nullable": "NO",
+    "column_default": "false"
+  },
+  {
+    "table_schema": "public",
+    "table_name": "contacts",
+    "column_name": "notes",
+    "data_type": "text",
+    "is_nullable": "YES",
+    "column_default": null
+  },
+  {
+    "table_schema": "public",
+    "table_name": "contacts",
+    "column_name": "created_at",
+    "data_type": "timestamp with time zone",
+    "is_nullable": "NO",
+    "column_default": "now()"
+  },
+  {
+    "table_schema": "public",
+    "table_name": "contacts",
+    "column_name": "updated_at",
+    "data_type": "timestamp with time zone",
+    "is_nullable": "NO",
+    "column_default": "now()"
+  },
+  {
+    "table_schema": "public",
+    "table_name": "contacts",
+    "column_name": "deleted_at",
+    "data_type": "timestamp with time zone",
+    "is_nullable": "YES",
+    "column_default": null
+  },
+  {
+    "table_schema": "public",
+    "table_name": "contacts",
+    "column_name": "deleted_by",
+    "data_type": "uuid",
+    "is_nullable": "YES",
+    "column_default": null
+  },
+  {
+    "table_schema": "public",
+    "table_name": "contacts",
+    "column_name": "deletion_reason",
+    "data_type": "text",
+    "is_nullable": "YES",
+    "column_default": null
+  },
+  {
+    "table_schema": "public",
+    "table_name": "network_metrics",
+    "column_name": "id",
+    "data_type": "uuid",
+    "is_nullable": "NO",
+    "column_default": "gen_random_uuid()"
+  },
+  {
+    "table_schema": "public",
+    "table_name": "network_metrics",
+    "column_name": "owner_id",
+    "data_type": "uuid",
+    "is_nullable": "NO",
+    "column_default": null
+  },
+  {
+    "table_schema": "public",
+    "table_name": "network_metrics",
+    "column_name": "period_start",
+    "data_type": "date",
+    "is_nullable": "NO",
+    "column_default": null
+  },
+  {
+    "table_schema": "public",
+    "table_name": "network_metrics",
+    "column_name": "period_end",
+    "data_type": "date",
+    "is_nullable": "NO",
+    "column_default": null
+  },
+  {
+    "table_schema": "public",
+    "table_name": "network_metrics",
+    "column_name": "source",
+    "data_type": "USER-DEFINED",
+    "is_nullable": "NO",
+    "column_default": null
+  },
+  {
+    "table_schema": "public",
+    "table_name": "network_metrics",
+    "column_name": "active_partners",
+    "data_type": "integer",
+    "is_nullable": "YES",
+    "column_default": null
+  },
+  {
+    "table_schema": "public",
+    "table_name": "network_metrics",
+    "column_name": "aggregate_leads",
+    "data_type": "integer",
+    "is_nullable": "YES",
+    "column_default": null
+  },
+  {
+    "table_schema": "public",
+    "table_name": "network_metrics",
+    "column_name": "aggregate_conversions",
+    "data_type": "integer",
+    "is_nullable": "YES",
+    "column_default": null
+  },
+  {
+    "table_schema": "public",
+    "table_name": "network_metrics",
+    "column_name": "aggregate_volume",
+    "data_type": "numeric",
+    "is_nullable": "YES",
+    "column_default": null
+  },
+  {
+    "table_schema": "public",
+    "table_name": "network_metrics",
+    "column_name": "created_at",
+    "data_type": "timestamp with time zone",
+    "is_nullable": "NO",
+    "column_default": "now()"
+  },
+  {
+    "table_schema": "public",
+    "table_name": "network_metrics",
+    "column_name": "updated_at",
+    "data_type": "timestamp with time zone",
+    "is_nullable": "NO",
+    "column_default": "now()"
+  },
+  {
+    "table_schema": "public",
+    "table_name": "opportunities",
+    "column_name": "id",
+    "data_type": "uuid",
+    "is_nullable": "NO",
+    "column_default": "gen_random_uuid()"
+  },
+  {
+    "table_schema": "public",
+    "table_name": "opportunities",
+    "column_name": "owner_id",
+    "data_type": "uuid",
+    "is_nullable": "NO",
+    "column_default": null
+  },
+  {
+    "table_schema": "public",
+    "table_name": "opportunities",
+    "column_name": "contact_id",
+    "data_type": "uuid",
+    "is_nullable": "YES",
+    "column_default": null
+  },
+  {
+    "table_schema": "public",
+    "table_name": "opportunities",
+    "column_name": "partner_id",
+    "data_type": "uuid",
+    "is_nullable": "YES",
+    "column_default": null
+  },
+  {
+    "table_schema": "public",
+    "table_name": "opportunities",
+    "column_name": "stage_id",
+    "data_type": "uuid",
+    "is_nullable": "NO",
+    "column_default": null
+  },
+  {
+    "table_schema": "public",
+    "table_name": "opportunities",
+    "column_name": "title",
+    "data_type": "text",
+    "is_nullable": "NO",
+    "column_default": null
+  },
+  {
+    "table_schema": "public",
+    "table_name": "opportunities",
+    "column_name": "service_vertical",
+    "data_type": "USER-DEFINED",
+    "is_nullable": "NO",
+    "column_default": "'other'::service_vertical"
+  },
+  {
+    "table_schema": "public",
+    "table_name": "opportunities",
+    "column_name": "estimated_value",
+    "data_type": "numeric",
+    "is_nullable": "YES",
+    "column_default": null
+  },
+  {
+    "table_schema": "public",
+    "table_name": "opportunities",
+    "column_name": "currency",
+    "data_type": "character",
+    "is_nullable": "NO",
+    "column_default": "'EUR'::bpchar"
+  },
+  {
+    "table_schema": "public",
+    "table_name": "opportunities",
+    "column_name": "expected_close_date",
+    "data_type": "date",
+    "is_nullable": "YES",
+    "column_default": null
+  },
+  {
+    "table_schema": "public",
+    "table_name": "opportunities",
+    "column_name": "next_action_at",
+    "data_type": "timestamp with time zone",
+    "is_nullable": "YES",
+    "column_default": null
+  },
+  {
+    "table_schema": "public",
+    "table_name": "opportunities",
+    "column_name": "next_action_description",
+    "data_type": "text",
+    "is_nullable": "YES",
+    "column_default": null
+  },
+  {
+    "table_schema": "public",
+    "table_name": "opportunities",
+    "column_name": "closed_at",
+    "data_type": "timestamp with time zone",
+    "is_nullable": "YES",
+    "column_default": null
+  },
+  {
+    "table_schema": "public",
+    "table_name": "opportunities",
+    "column_name": "notes",
+    "data_type": "text",
+    "is_nullable": "YES",
+    "column_default": null
+  },
+  {
+    "table_schema": "public",
+    "table_name": "opportunities",
+    "column_name": "created_at",
+    "data_type": "timestamp with time zone",
+    "is_nullable": "NO",
+    "column_default": "now()"
+  },
+  {
+    "table_schema": "public",
+    "table_name": "opportunities",
+    "column_name": "updated_at",
+    "data_type": "timestamp with time zone",
+    "is_nullable": "NO",
+    "column_default": "now()"
+  },
+  {
+    "table_schema": "public",
+    "table_name": "opportunities",
+    "column_name": "deleted_at",
+    "data_type": "timestamp with time zone",
+    "is_nullable": "YES",
+    "column_default": null
+  },
+  {
+    "table_schema": "public",
+    "table_name": "opportunities",
+    "column_name": "deleted_by",
+    "data_type": "uuid",
+    "is_nullable": "YES",
+    "column_default": null
+  },
+  {
+    "table_schema": "public",
+    "table_name": "opportunities",
+    "column_name": "deletion_reason",
+    "data_type": "text",
+    "is_nullable": "YES",
+    "column_default": null
+  },
+  {
+    "table_schema": "public",
+    "table_name": "partners",
+    "column_name": "id",
+    "data_type": "uuid",
+    "is_nullable": "NO",
+    "column_default": "gen_random_uuid()"
+  },
+  {
+    "table_schema": "public",
+    "table_name": "partners",
+    "column_name": "owner_id",
+    "data_type": "uuid",
+    "is_nullable": "NO",
+    "column_default": null
+  },
+  {
+    "table_schema": "public",
+    "table_name": "partners",
+    "column_name": "sponsor_id",
+    "data_type": "uuid",
+    "is_nullable": "YES",
+    "column_default": null
+  },
+  {
+    "table_schema": "public",
+    "table_name": "partners",
+    "column_name": "display_name",
+    "data_type": "text",
+    "is_nullable": "NO",
+    "column_default": null
+  },
+  {
+    "table_schema": "public",
+    "table_name": "partners",
+    "column_name": "partner_code",
+    "data_type": "text",
+    "is_nullable": "YES",
+    "column_default": null
+  },
+  {
+    "table_schema": "public",
+    "table_name": "partners",
+    "column_name": "status",
+    "data_type": "USER-DEFINED",
+    "is_nullable": "NO",
+    "column_default": "'active'::partner_status"
+  },
+  {
+    "table_schema": "public",
+    "table_name": "partners",
+    "column_name": "joined_on",
+    "data_type": "date",
+    "is_nullable": "YES",
+    "column_default": null
+  },
+  {
+    "table_schema": "public",
+    "table_name": "partners",
+    "column_name": "notes",
+    "data_type": "text",
+    "is_nullable": "YES",
+    "column_default": null
+  },
+  {
+    "table_schema": "public",
+    "table_name": "partners",
+    "column_name": "created_at",
+    "data_type": "timestamp with time zone",
+    "is_nullable": "NO",
+    "column_default": "now()"
+  },
+  {
+    "table_schema": "public",
+    "table_name": "partners",
+    "column_name": "updated_at",
+    "data_type": "timestamp with time zone",
+    "is_nullable": "NO",
+    "column_default": "now()"
+  },
+  {
+    "table_schema": "public",
+    "table_name": "partners",
+    "column_name": "deleted_at",
+    "data_type": "timestamp with time zone",
+    "is_nullable": "YES",
+    "column_default": null
+  },
+  {
+    "table_schema": "public",
+    "table_name": "partners",
+    "column_name": "deleted_by",
+    "data_type": "uuid",
+    "is_nullable": "YES",
+    "column_default": null
+  },
+  {
+    "table_schema": "public",
+    "table_name": "partners",
+    "column_name": "deletion_reason",
+    "data_type": "text",
+    "is_nullable": "YES",
+    "column_default": null
+  },
+  {
+    "table_schema": "public",
+    "table_name": "pipeline_stages",
+    "column_name": "id",
+    "data_type": "uuid",
+    "is_nullable": "NO",
+    "column_default": "gen_random_uuid()"
+  },
+  {
+    "table_schema": "public",
+    "table_name": "pipeline_stages",
+    "column_name": "owner_id",
+    "data_type": "uuid",
+    "is_nullable": "NO",
+    "column_default": null
+  },
+  {
+    "table_schema": "public",
+    "table_name": "pipeline_stages",
+    "column_name": "service_vertical",
+    "data_type": "USER-DEFINED",
+    "is_nullable": "NO",
+    "column_default": null
+  },
+  {
+    "table_schema": "public",
+    "table_name": "pipeline_stages",
+    "column_name": "name",
+    "data_type": "text",
+    "is_nullable": "NO",
+    "column_default": null
+  },
+  {
+    "table_schema": "public",
+    "table_name": "pipeline_stages",
+    "column_name": "position",
+    "data_type": "integer",
+    "is_nullable": "NO",
+    "column_default": null
+  },
+  {
+    "table_schema": "public",
+    "table_name": "pipeline_stages",
+    "column_name": "is_won",
+    "data_type": "boolean",
+    "is_nullable": "NO",
+    "column_default": "false"
+  },
+  {
+    "table_schema": "public",
+    "table_name": "pipeline_stages",
+    "column_name": "is_lost",
+    "data_type": "boolean",
+    "is_nullable": "NO",
+    "column_default": "false"
+  },
+  {
+    "table_schema": "public",
+    "table_name": "pipeline_stages",
+    "column_name": "is_active",
+    "data_type": "boolean",
+    "is_nullable": "NO",
+    "column_default": "true"
+  },
+  {
+    "table_schema": "public",
+    "table_name": "pipeline_stages",
+    "column_name": "created_at",
+    "data_type": "timestamp with time zone",
+    "is_nullable": "NO",
+    "column_default": "now()"
+  },
+  {
+    "table_schema": "public",
+    "table_name": "pipeline_stages",
+    "column_name": "updated_at",
+    "data_type": "timestamp with time zone",
+    "is_nullable": "NO",
+    "column_default": "now()"
+  },
+  {
+    "table_schema": "public",
+    "table_name": "profiles",
+    "column_name": "id",
+    "data_type": "uuid",
+    "is_nullable": "NO",
+    "column_default": null
+  },
+  {
+    "table_schema": "public",
+    "table_name": "profiles",
+    "column_name": "display_name",
+    "data_type": "text",
+    "is_nullable": "YES",
+    "column_default": null
+  },
+  {
+    "table_schema": "public",
+    "table_name": "profiles",
+    "column_name": "created_at",
+    "data_type": "timestamp with time zone",
+    "is_nullable": "NO",
+    "column_default": "now()"
+  },
+  {
+    "table_schema": "public",
+    "table_name": "profiles",
+    "column_name": "updated_at",
+    "data_type": "timestamp with time zone",
+    "is_nullable": "NO",
+    "column_default": "now()"
+  }
+]
+
+===== INDICES =====
+[
+  {
+    "schemaname": "public",
+    "tablename": "activities",
+    "indexname": "activities_deleted_by_fk_idx",
+    "indexdef": "CREATE INDEX activities_deleted_by_fk_idx ON public.activities USING btree (deleted_by)"
+  },
+  {
+    "schemaname": "public",
+    "tablename": "activities",
+    "indexname": "activities_owner_contact_fk_idx",
+    "indexdef": "CREATE INDEX activities_owner_contact_fk_idx ON public.activities USING btree (owner_id, contact_id)"
+  },
+  {
+    "schemaname": "public",
+    "tablename": "activities",
+    "indexname": "activities_owner_id_id_unique",
+    "indexdef": "CREATE UNIQUE INDEX activities_owner_id_id_unique ON public.activities USING btree (owner_id, id)"
+  },
+  {
+    "schemaname": "public",
+    "tablename": "activities",
+    "indexname": "activities_owner_opportunity_fk_idx",
+    "indexdef": "CREATE INDEX activities_owner_opportunity_fk_idx ON public.activities USING btree (owner_id, opportunity_id)"
+  },
+  {
+    "schemaname": "public",
+    "tablename": "activities",
+    "indexname": "activities_owner_scheduled_idx",
+    "indexdef": "CREATE INDEX activities_owner_scheduled_idx ON public.activities USING btree (owner_id, scheduled_at) WHERE (deleted_at IS NULL)"
+  },
+  {
+    "schemaname": "public",
+    "tablename": "activities",
+    "indexname": "activities_pkey",
+    "indexdef": "CREATE UNIQUE INDEX activities_pkey ON public.activities USING btree (id)"
+  },
+  {
+    "schemaname": "private",
+    "tablename": "allowed_owner_emails",
+    "indexname": "allowed_owner_emails_pkey",
+    "indexdef": "CREATE UNIQUE INDEX allowed_owner_emails_pkey ON private.allowed_owner_emails USING btree (email)"
+  },
+  {
+    "schemaname": "public",
+    "tablename": "calendar_events",
+    "indexname": "calendar_events_deleted_by_fk_idx",
+    "indexdef": "CREATE INDEX calendar_events_deleted_by_fk_idx ON public.calendar_events USING btree (deleted_by)"
+  },
+  {
+    "schemaname": "public",
+    "tablename": "calendar_events",
+    "indexname": "calendar_events_owner_contact_fk_idx",
+    "indexdef": "CREATE INDEX calendar_events_owner_contact_fk_idx ON public.calendar_events USING btree (owner_id, contact_id)"
+  },
+  {
+    "schemaname": "public",
+    "tablename": "calendar_events",
+    "indexname": "calendar_events_owner_id_id_unique",
+    "indexdef": "CREATE UNIQUE INDEX calendar_events_owner_id_id_unique ON public.calendar_events USING btree (owner_id, id)"
+  },
+  {
+    "schemaname": "public",
+    "tablename": "calendar_events",
+    "indexname": "calendar_events_owner_opportunity_fk_idx",
+    "indexdef": "CREATE INDEX calendar_events_owner_opportunity_fk_idx ON public.calendar_events USING btree (owner_id, opportunity_id)"
+  },
+  {
+    "schemaname": "public",
+    "tablename": "calendar_events",
+    "indexname": "calendar_events_owner_starts_idx",
+    "indexdef": "CREATE INDEX calendar_events_owner_starts_idx ON public.calendar_events USING btree (owner_id, starts_at) WHERE (deleted_at IS NULL)"
+  },
+  {
+    "schemaname": "public",
+    "tablename": "calendar_events",
+    "indexname": "calendar_events_pkey",
+    "indexdef": "CREATE UNIQUE INDEX calendar_events_pkey ON public.calendar_events USING btree (id)"
+  },
+  {
+    "schemaname": "public",
+    "tablename": "contacts",
+    "indexname": "contacts_deleted_by_fk_idx",
+    "indexdef": "CREATE INDEX contacts_deleted_by_fk_idx ON public.contacts USING btree (deleted_by)"
+  },
+  {
+    "schemaname": "public",
+    "tablename": "contacts",
+    "indexname": "contacts_owner_created_idx",
+    "indexdef": "CREATE INDEX contacts_owner_created_idx ON public.contacts USING btree (owner_id, created_at DESC) WHERE (deleted_at IS NULL)"
+  },
+  {
+    "schemaname": "public",
+    "tablename": "contacts",
+    "indexname": "contacts_owner_id_id_unique",
+    "indexdef": "CREATE UNIQUE INDEX contacts_owner_id_id_unique ON public.contacts USING btree (owner_id, id)"
+  },
+  {
+    "schemaname": "public",
+    "tablename": "contacts",
+    "indexname": "contacts_owner_status_idx",
+    "indexdef": "CREATE INDEX contacts_owner_status_idx ON public.contacts USING btree (owner_id, status) WHERE (deleted_at IS NULL)"
+  },
+  {
+    "schemaname": "public",
+    "tablename": "contacts",
+    "indexname": "contacts_pkey",
+    "indexdef": "CREATE UNIQUE INDEX contacts_pkey ON public.contacts USING btree (id)"
+  },
+  {
+    "schemaname": "public",
+    "tablename": "network_metrics",
+    "indexname": "network_metrics_owner_id_id_unique",
+    "indexdef": "CREATE UNIQUE INDEX network_metrics_owner_id_id_unique ON public.network_metrics USING btree (owner_id, id)"
+  },
+  {
+    "schemaname": "public",
+    "tablename": "network_metrics",
+    "indexname": "network_metrics_owner_period_idx",
+    "indexdef": "CREATE INDEX network_metrics_owner_period_idx ON public.network_metrics USING btree (owner_id, period_start, period_end)"
+  },
+  {
+    "schemaname": "public",
+    "tablename": "network_metrics",
+    "indexname": "network_metrics_owner_period_source_unique",
+    "indexdef": "CREATE UNIQUE INDEX network_metrics_owner_period_source_unique ON public.network_metrics USING btree (owner_id, period_start, period_end, source)"
+  },
+  {
+    "schemaname": "public",
+    "tablename": "network_metrics",
+    "indexname": "network_metrics_pkey",
+    "indexdef": "CREATE UNIQUE INDEX network_metrics_pkey ON public.network_metrics USING btree (id)"
+  },
+  {
+    "schemaname": "public",
+    "tablename": "opportunities",
+    "indexname": "opportunities_deleted_by_fk_idx",
+    "indexdef": "CREATE INDEX opportunities_deleted_by_fk_idx ON public.opportunities USING btree (deleted_by)"
+  },
+  {
+    "schemaname": "public",
+    "tablename": "opportunities",
+    "indexname": "opportunities_owner_contact_fk_idx",
+    "indexdef": "CREATE INDEX opportunities_owner_contact_fk_idx ON public.opportunities USING btree (owner_id, contact_id)"
+  },
+  {
+    "schemaname": "public",
+    "tablename": "opportunities",
+    "indexname": "opportunities_owner_id_id_unique",
+    "indexdef": "CREATE UNIQUE INDEX opportunities_owner_id_id_unique ON public.opportunities USING btree (owner_id, id)"
+  },
+  {
+    "schemaname": "public",
+    "tablename": "opportunities",
+    "indexname": "opportunities_owner_next_action_idx",
+    "indexdef": "CREATE INDEX opportunities_owner_next_action_idx ON public.opportunities USING btree (owner_id, next_action_at) WHERE ((deleted_at IS NULL) AND (next_action_at IS NOT NULL))"
+  },
+  {
+    "schemaname": "public",
+    "tablename": "opportunities",
+    "indexname": "opportunities_owner_partner_fk_idx",
+    "indexdef": "CREATE INDEX opportunities_owner_partner_fk_idx ON public.opportunities USING btree (owner_id, partner_id)"
+  },
+  {
+    "schemaname": "public",
+    "tablename": "opportunities",
+    "indexname": "opportunities_owner_stage_idx",
+    "indexdef": "CREATE INDEX opportunities_owner_stage_idx ON public.opportunities USING btree (owner_id, stage_id) WHERE (deleted_at IS NULL)"
+  },
+  {
+    "schemaname": "public",
+    "tablename": "opportunities",
+    "indexname": "opportunities_pkey",
+    "indexdef": "CREATE UNIQUE INDEX opportunities_pkey ON public.opportunities USING btree (id)"
+  },
+  {
+    "schemaname": "public",
+    "tablename": "partners",
+    "indexname": "partners_code_owner_unique",
+    "indexdef": "CREATE UNIQUE INDEX partners_code_owner_unique ON public.partners USING btree (owner_id, partner_code)"
+  },
+  {
+    "schemaname": "public",
+    "tablename": "partners",
+    "indexname": "partners_deleted_by_fk_idx",
+    "indexdef": "CREATE INDEX partners_deleted_by_fk_idx ON public.partners USING btree (deleted_by)"
+  },
+  {
+    "schemaname": "public",
+    "tablename": "partners",
+    "indexname": "partners_owner_id_id_unique",
+    "indexdef": "CREATE UNIQUE INDEX partners_owner_id_id_unique ON public.partners USING btree (owner_id, id)"
+  },
+  {
+    "schemaname": "public",
+    "tablename": "partners",
+    "indexname": "partners_owner_sponsor_idx",
+    "indexdef": "CREATE INDEX partners_owner_sponsor_idx ON public.partners USING btree (owner_id, sponsor_id) WHERE (deleted_at IS NULL)"
+  },
+  {
+    "schemaname": "public",
+    "tablename": "partners",
+    "indexname": "partners_pkey",
+    "indexdef": "CREATE UNIQUE INDEX partners_pkey ON public.partners USING btree (id)"
+  },
+  {
+    "schemaname": "public",
+    "tablename": "pipeline_stages",
+    "indexname": "pipeline_stages_owner_id_id_unique",
+    "indexdef": "CREATE UNIQUE INDEX pipeline_stages_owner_id_id_unique ON public.pipeline_stages USING btree (owner_id, id)"
+  },
+  {
+    "schemaname": "public",
+    "tablename": "pipeline_stages",
+    "indexname": "pipeline_stages_pkey",
+    "indexdef": "CREATE UNIQUE INDEX pipeline_stages_pkey ON public.pipeline_stages USING btree (id)"
+  },
+  {
+    "schemaname": "public",
+    "tablename": "pipeline_stages",
+    "indexname": "pipeline_stages_position_unique",
+    "indexdef": "CREATE UNIQUE INDEX pipeline_stages_position_unique ON public.pipeline_stages USING btree (owner_id, service_vertical, \"position\")"
+  },
+  {
+    "schemaname": "public",
+    "tablename": "profiles",
+    "indexname": "profiles_pkey",
+    "indexdef": "CREATE UNIQUE INDEX profiles_pkey ON public.profiles USING btree (id)"
+  }
+]
+
+===== POLITICAS RLS =====
+[
+  {
+    "schemaname": "public",
+    "tablename": "activities",
+    "policyname": "activities_delete_own",
+    "permissive": "PERMISSIVE",
+    "roles": "{authenticated}",
+    "cmd": "DELETE",
+    "qual": "(owner_id = ( SELECT auth.uid() AS uid))",
+    "with_check": null
+  },
+  {
+    "schemaname": "public",
+    "tablename": "activities",
+    "policyname": "activities_insert_own",
+    "permissive": "PERMISSIVE",
+    "roles": "{authenticated}",
+    "cmd": "INSERT",
+    "qual": null,
+    "with_check": "(owner_id = ( SELECT auth.uid() AS uid))"
+  },
+  {
+    "schemaname": "public",
+    "tablename": "activities",
+    "policyname": "activities_select_own",
+    "permissive": "PERMISSIVE",
+    "roles": "{authenticated}",
+    "cmd": "SELECT",
+    "qual": "(owner_id = ( SELECT auth.uid() AS uid))",
+    "with_check": null
+  },
+  {
+    "schemaname": "public",
+    "tablename": "activities",
+    "policyname": "activities_update_own",
+    "permissive": "PERMISSIVE",
+    "roles": "{authenticated}",
+    "cmd": "UPDATE",
+    "qual": "(owner_id = ( SELECT auth.uid() AS uid))",
+    "with_check": "(owner_id = ( SELECT auth.uid() AS uid))"
+  },
+  {
+    "schemaname": "public",
+    "tablename": "calendar_events",
+    "policyname": "calendar_events_delete_own",
+    "permissive": "PERMISSIVE",
+    "roles": "{authenticated}",
+    "cmd": "DELETE",
+    "qual": "(owner_id = ( SELECT auth.uid() AS uid))",
+    "with_check": null
+  },
+  {
+    "schemaname": "public",
+    "tablename": "calendar_events",
+    "policyname": "calendar_events_insert_own",
+    "permissive": "PERMISSIVE",
+    "roles": "{authenticated}",
+    "cmd": "INSERT",
+    "qual": null,
+    "with_check": "(owner_id = ( SELECT auth.uid() AS uid))"
+  },
+  {
+    "schemaname": "public",
+    "tablename": "calendar_events",
+    "policyname": "calendar_events_select_own",
+    "permissive": "PERMISSIVE",
+    "roles": "{authenticated}",
+    "cmd": "SELECT",
+    "qual": "(owner_id = ( SELECT auth.uid() AS uid))",
+    "with_check": null
+  },
+  {
+    "schemaname": "public",
+    "tablename": "calendar_events",
+    "policyname": "calendar_events_update_own",
+    "permissive": "PERMISSIVE",
+    "roles": "{authenticated}",
+    "cmd": "UPDATE",
+    "qual": "(owner_id = ( SELECT auth.uid() AS uid))",
+    "with_check": "(owner_id = ( SELECT auth.uid() AS uid))"
+  },
+  {
+    "schemaname": "public",
+    "tablename": "contacts",
+    "policyname": "contacts_delete_own",
+    "permissive": "PERMISSIVE",
+    "roles": "{authenticated}",
+    "cmd": "DELETE",
+    "qual": "(owner_id = ( SELECT auth.uid() AS uid))",
+    "with_check": null
+  },
+  {
+    "schemaname": "public",
+    "tablename": "contacts",
+    "policyname": "contacts_insert_own",
+    "permissive": "PERMISSIVE",
+    "roles": "{authenticated}",
+    "cmd": "INSERT",
+    "qual": null,
+    "with_check": "(owner_id = ( SELECT auth.uid() AS uid))"
+  },
+  {
+    "schemaname": "public",
+    "tablename": "contacts",
+    "policyname": "contacts_select_own",
+    "permissive": "PERMISSIVE",
+    "roles": "{authenticated}",
+    "cmd": "SELECT",
+    "qual": "(owner_id = ( SELECT auth.uid() AS uid))",
+    "with_check": null
+  },
+  {
+    "schemaname": "public",
+    "tablename": "contacts",
+    "policyname": "contacts_update_own",
+    "permissive": "PERMISSIVE",
+    "roles": "{authenticated}",
+    "cmd": "UPDATE",
+    "qual": "(owner_id = ( SELECT auth.uid() AS uid))",
+    "with_check": "(owner_id = ( SELECT auth.uid() AS uid))"
+  },
+  {
+    "schemaname": "public",
+    "tablename": "network_metrics",
+    "policyname": "network_metrics_delete_own",
+    "permissive": "PERMISSIVE",
+    "roles": "{authenticated}",
+    "cmd": "DELETE",
+    "qual": "(owner_id = ( SELECT auth.uid() AS uid))",
+    "with_check": null
+  },
+  {
+    "schemaname": "public",
+    "tablename": "network_metrics",
+    "policyname": "network_metrics_insert_own",
+    "permissive": "PERMISSIVE",
+    "roles": "{authenticated}",
+    "cmd": "INSERT",
+    "qual": null,
+    "with_check": "(owner_id = ( SELECT auth.uid() AS uid))"
+  },
+  {
+    "schemaname": "public",
+    "tablename": "network_metrics",
+    "policyname": "network_metrics_select_own",
+    "permissive": "PERMISSIVE",
+    "roles": "{authenticated}",
+    "cmd": "SELECT",
+    "qual": "(owner_id = ( SELECT auth.uid() AS uid))",
+    "with_check": null
+  },
+  {
+    "schemaname": "public",
+    "tablename": "network_metrics",
+    "policyname": "network_metrics_update_own",
+    "permissive": "PERMISSIVE",
+    "roles": "{authenticated}",
+    "cmd": "UPDATE",
+    "qual": "(owner_id = ( SELECT auth.uid() AS uid))",
+    "with_check": "(owner_id = ( SELECT auth.uid() AS uid))"
+  },
+  {
+    "schemaname": "public",
+    "tablename": "opportunities",
+    "policyname": "opportunities_delete_own",
+    "permissive": "PERMISSIVE",
+    "roles": "{authenticated}",
+    "cmd": "DELETE",
+    "qual": "(owner_id = ( SELECT auth.uid() AS uid))",
+    "with_check": null
+  },
+  {
+    "schemaname": "public",
+    "tablename": "opportunities",
+    "policyname": "opportunities_insert_own",
+    "permissive": "PERMISSIVE",
+    "roles": "{authenticated}",
+    "cmd": "INSERT",
+    "qual": null,
+    "with_check": "(owner_id = ( SELECT auth.uid() AS uid))"
+  },
+  {
+    "schemaname": "public",
+    "tablename": "opportunities",
+    "policyname": "opportunities_select_own",
+    "permissive": "PERMISSIVE",
+    "roles": "{authenticated}",
+    "cmd": "SELECT",
+    "qual": "(owner_id = ( SELECT auth.uid() AS uid))",
+    "with_check": null
+  },
+  {
+    "schemaname": "public",
+    "tablename": "opportunities",
+    "policyname": "opportunities_update_own",
+    "permissive": "PERMISSIVE",
+    "roles": "{authenticated}",
+    "cmd": "UPDATE",
+    "qual": "(owner_id = ( SELECT auth.uid() AS uid))",
+    "with_check": "(owner_id = ( SELECT auth.uid() AS uid))"
+  },
+  {
+    "schemaname": "public",
+    "tablename": "partners",
+    "policyname": "partners_delete_own",
+    "permissive": "PERMISSIVE",
+    "roles": "{authenticated}",
+    "cmd": "DELETE",
+    "qual": "(owner_id = ( SELECT auth.uid() AS uid))",
+    "with_check": null
+  },
+  {
+    "schemaname": "public",
+    "tablename": "partners",
+    "policyname": "partners_insert_own",
+    "permissive": "PERMISSIVE",
+    "roles": "{authenticated}",
+    "cmd": "INSERT",
+    "qual": null,
+    "with_check": "(owner_id = ( SELECT auth.uid() AS uid))"
+  },
+  {
+    "schemaname": "public",
+    "tablename": "partners",
+    "policyname": "partners_select_own",
+    "permissive": "PERMISSIVE",
+    "roles": "{authenticated}",
+    "cmd": "SELECT",
+    "qual": "(owner_id = ( SELECT auth.uid() AS uid))",
+    "with_check": null
+  },
+  {
+    "schemaname": "public",
+    "tablename": "partners",
+    "policyname": "partners_update_own",
+    "permissive": "PERMISSIVE",
+    "roles": "{authenticated}",
+    "cmd": "UPDATE",
+    "qual": "(owner_id = ( SELECT auth.uid() AS uid))",
+    "with_check": "(owner_id = ( SELECT auth.uid() AS uid))"
+  },
+  {
+    "schemaname": "public",
+    "tablename": "pipeline_stages",
+    "policyname": "pipeline_stages_delete_own",
+    "permissive": "PERMISSIVE",
+    "roles": "{authenticated}",
+    "cmd": "DELETE",
+    "qual": "(owner_id = ( SELECT auth.uid() AS uid))",
+    "with_check": null
+  },
+  {
+    "schemaname": "public",
+    "tablename": "pipeline_stages",
+    "policyname": "pipeline_stages_insert_own",
+    "permissive": "PERMISSIVE",
+    "roles": "{authenticated}",
+    "cmd": "INSERT",
+    "qual": null,
+    "with_check": "(owner_id = ( SELECT auth.uid() AS uid))"
+  },
+  {
+    "schemaname": "public",
+    "tablename": "pipeline_stages",
+    "policyname": "pipeline_stages_select_own",
+    "permissive": "PERMISSIVE",
+    "roles": "{authenticated}",
+    "cmd": "SELECT",
+    "qual": "(owner_id = ( SELECT auth.uid() AS uid))",
+    "with_check": null
+  },
+  {
+    "schemaname": "public",
+    "tablename": "pipeline_stages",
+    "policyname": "pipeline_stages_update_own",
+    "permissive": "PERMISSIVE",
+    "roles": "{authenticated}",
+    "cmd": "UPDATE",
+    "qual": "(owner_id = ( SELECT auth.uid() AS uid))",
+    "with_check": "(owner_id = ( SELECT auth.uid() AS uid))"
+  },
+  {
+    "schemaname": "public",
+    "tablename": "profiles",
+    "policyname": "profiles_select_own",
+    "permissive": "PERMISSIVE",
+    "roles": "{authenticated}",
+    "cmd": "SELECT",
+    "qual": "(id = ( SELECT auth.uid() AS uid))",
+    "with_check": null
+  },
+  {
+    "schemaname": "public",
+    "tablename": "profiles",
+    "policyname": "profiles_update_own",
+    "permissive": "PERMISSIVE",
+    "roles": "{authenticated}",
+    "cmd": "UPDATE",
+    "qual": "(id = ( SELECT auth.uid() AS uid))",
+    "with_check": "(id = ( SELECT auth.uid() AS uid))"
+  }
+]
+
+===== FUNCIONES =====
+[
+  {
+    "schema": "private",
+    "proname": "guard_single_owner_auth_user",
+    "security_definer": true,
+    "proconfig": [
+      "search_path=\"\""
+    ],
+    "def": "CREATE OR REPLACE FUNCTION private.guard_single_owner_auth_user()\n RETURNS trigger\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO ''\nAS $function$\nbegin\n  if exists (select 1 from auth.users) then\n    raise exception 'NEXUS NETWORK CRM is configured for one owner only';\n  end if;\n\n  if new.email is null or not exists (\n    select 1\n    from private.allowed_owner_emails allowed\n    where allowed.email = lower(trim(new.email))\n  ) then\n    raise exception 'This email is not authorized to create the owner account';\n  end if;\n\n  return new;\nend;\n$function$\n"
+  },
+  {
+    "schema": "private",
+    "proname": "handle_new_auth_user",
+    "security_definer": true,
+    "proconfig": [
+      "search_path=\"\""
+    ],
+    "def": "CREATE OR REPLACE FUNCTION private.handle_new_auth_user()\n RETURNS trigger\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO ''\nAS $function$\nbegin\n  insert into public.profiles (id, display_name)\n  values (new.id, nullif(trim(new.raw_user_meta_data ->> 'full_name'), ''))\n  on conflict (id) do nothing;\n  return new;\nend;\n$function$\n"
+  },
+  {
+    "schema": "private",
+    "proname": "prevent_partner_cycle",
+    "security_definer": false,
+    "proconfig": [
+      "search_path=\"\""
+    ],
+    "def": "CREATE OR REPLACE FUNCTION private.prevent_partner_cycle()\n RETURNS trigger\n LANGUAGE plpgsql\n SET search_path TO ''\nAS $function$\nbegin\n  if new.sponsor_id is null then\n    return new;\n  end if;\n\n  if new.owner_id is distinct from (select auth.uid()) then\n    raise exception 'Partner owner must match the authenticated user';\n  end if;\n\n  if exists (\n    with recursive sponsor_chain(id, sponsor_id) as (\n      select p.id, p.sponsor_id\n      from public.partners p\n      where p.owner_id = new.owner_id\n        and p.id = new.sponsor_id\n        and p.deleted_at is null\n      union all\n      select parent.id, parent.sponsor_id\n      from public.partners parent\n      join sponsor_chain child on parent.id = child.sponsor_id\n      where parent.owner_id = new.owner_id\n        and parent.deleted_at is null\n    )\n    select 1 from sponsor_chain where id = new.id\n  ) then\n    raise exception 'Partner hierarchy cannot contain a cycle';\n  end if;\n\n  return new;\nend;\n$function$\n"
+  },
+  {
+    "schema": "private",
+    "proname": "set_updated_at",
+    "security_definer": false,
+    "proconfig": [
+      "search_path=\"\""
+    ],
+    "def": "CREATE OR REPLACE FUNCTION private.set_updated_at()\n RETURNS trigger\n LANGUAGE plpgsql\n SET search_path TO ''\nAS $function$\nbegin\n  new.updated_at := now();\n  return new;\nend;\n$function$\n"
+  }
+]
+
+===== TRIGGERS =====
+[
+  {
+    "event_object_schema": "public",
+    "event_object_table": "activities",
+    "trigger_name": "activities_set_updated_at",
+    "action_timing": "BEFORE",
+    "event_manipulation": "UPDATE",
+    "action_statement": "EXECUTE FUNCTION private.set_updated_at()"
+  },
+  {
+    "event_object_schema": "public",
+    "event_object_table": "calendar_events",
+    "trigger_name": "calendar_events_set_updated_at",
+    "action_timing": "BEFORE",
+    "event_manipulation": "UPDATE",
+    "action_statement": "EXECUTE FUNCTION private.set_updated_at()"
+  },
+  {
+    "event_object_schema": "public",
+    "event_object_table": "contacts",
+    "trigger_name": "contacts_set_updated_at",
+    "action_timing": "BEFORE",
+    "event_manipulation": "UPDATE",
+    "action_statement": "EXECUTE FUNCTION private.set_updated_at()"
+  },
+  {
+    "event_object_schema": "public",
+    "event_object_table": "network_metrics",
+    "trigger_name": "network_metrics_set_updated_at",
+    "action_timing": "BEFORE",
+    "event_manipulation": "UPDATE",
+    "action_statement": "EXECUTE FUNCTION private.set_updated_at()"
+  },
+  {
+    "event_object_schema": "public",
+    "event_object_table": "opportunities",
+    "trigger_name": "opportunities_set_updated_at",
+    "action_timing": "BEFORE",
+    "event_manipulation": "UPDATE",
+    "action_statement": "EXECUTE FUNCTION private.set_updated_at()"
+  },
+  {
+    "event_object_schema": "public",
+    "event_object_table": "partners",
+    "trigger_name": "partners_prevent_cycle",
+    "action_timing": "BEFORE",
+    "event_manipulation": "UPDATE",
+    "action_statement": "EXECUTE FUNCTION private.prevent_partner_cycle()"
+  },
+  {
+    "event_object_schema": "public",
+    "event_object_table": "partners",
+    "trigger_name": "partners_prevent_cycle",
+    "action_timing": "BEFORE",
+    "event_manipulation": "INSERT",
+    "action_statement": "EXECUTE FUNCTION private.prevent_partner_cycle()"
+  },
+  {
+    "event_object_schema": "public",
+    "event_object_table": "partners",
+    "trigger_name": "partners_set_updated_at",
+    "action_timing": "BEFORE",
+    "event_manipulation": "UPDATE",
+    "action_statement": "EXECUTE FUNCTION private.set_updated_at()"
+  },
+  {
+    "event_object_schema": "public",
+    "event_object_table": "pipeline_stages",
+    "trigger_name": "pipeline_stages_set_updated_at",
+    "action_timing": "BEFORE",
+    "event_manipulation": "UPDATE",
+    "action_statement": "EXECUTE FUNCTION private.set_updated_at()"
+  },
+  {
+    "event_object_schema": "public",
+    "event_object_table": "profiles",
+    "trigger_name": "profiles_set_updated_at",
+    "action_timing": "BEFORE",
+    "event_manipulation": "UPDATE",
+    "action_statement": "EXECUTE FUNCTION private.set_updated_at()"
+  }
+]
+
+===== RESTRICCIONES CHECK =====
+[
+  {
+    "table_name": "activities",
+    "conname": "activities_has_related_record",
+    "def": "CHECK (((contact_id IS NOT NULL) OR (opportunity_id IS NOT NULL) OR (activity_type = ANY (ARRAY['task'::activity_type, 'note'::activity_type, 'other'::activity_type]))))"
+  },
+  {
+    "table_name": "activities",
+    "conname": "activities_subject_check",
+    "def": "CHECK (((char_length(TRIM(BOTH FROM subject)) >= 1) AND (char_length(TRIM(BOTH FROM subject)) <= 200)))"
+  },
+  {
+    "table_name": "allowed_owner_emails",
+    "conname": "allowed_owner_emails_normalized",
+    "def": "CHECK ((email = lower(TRIM(BOTH FROM email))))"
+  },
+  {
+    "table_name": "calendar_events",
+    "conname": "calendar_events_title_check",
+    "def": "CHECK (((char_length(TRIM(BOTH FROM title)) >= 1) AND (char_length(TRIM(BOTH FROM title)) <= 200)))"
+  },
+  {
+    "table_name": "calendar_events",
+    "conname": "calendar_events_valid_range",
+    "def": "CHECK ((ends_at > starts_at))"
+  },
+  {
+    "table_name": "contacts",
+    "conname": "contacts_full_name_check",
+    "def": "CHECK (((char_length(TRIM(BOTH FROM full_name)) >= 1) AND (char_length(TRIM(BOTH FROM full_name)) <= 200)))"
+  },
+  {
+    "table_name": "network_metrics",
+    "conname": "network_metrics_active_partners_check",
+    "def": "CHECK (((active_partners IS NULL) OR (active_partners >= 0)))"
+  },
+  {
+    "table_name": "network_metrics",
+    "conname": "network_metrics_active_partners_suppressed",
+    "def": "CHECK (((active_partners IS NULL) OR (active_partners = 0) OR (active_partners >= 5)))"
+  },
+  {
+    "table_name": "network_metrics",
+    "conname": "network_metrics_aggregate_conversions_check",
+    "def": "CHECK (((aggregate_conversions IS NULL) OR (aggregate_conversions >= 0)))"
+  },
+  {
+    "table_name": "network_metrics",
+    "conname": "network_metrics_aggregate_conversions_suppressed",
+    "def": "CHECK (((aggregate_conversions IS NULL) OR (aggregate_conversions = 0) OR (aggregate_conversions >= 5)))"
+  },
+  {
+    "table_name": "network_metrics",
+    "conname": "network_metrics_aggregate_leads_check",
+    "def": "CHECK (((aggregate_leads IS NULL) OR (aggregate_leads >= 0)))"
+  },
+  {
+    "table_name": "network_metrics",
+    "conname": "network_metrics_aggregate_leads_suppressed",
+    "def": "CHECK (((aggregate_leads IS NULL) OR (aggregate_leads = 0) OR (aggregate_leads >= 5)))"
+  },
+  {
+    "table_name": "network_metrics",
+    "conname": "network_metrics_aggregate_volume_check",
+    "def": "CHECK (((aggregate_volume IS NULL) OR (aggregate_volume >= (0)::numeric)))"
+  },
+  {
+    "table_name": "network_metrics",
+    "conname": "network_metrics_conversions_not_above_leads",
+    "def": "CHECK (((aggregate_conversions IS NULL) OR (aggregate_leads IS NULL) OR (aggregate_conversions <= aggregate_leads)))"
+  },
+  {
+    "table_name": "network_metrics",
+    "conname": "network_metrics_period_valid",
+    "def": "CHECK ((period_end >= period_start))"
+  },
+  {
+    "table_name": "network_metrics",
+    "conname": "network_metrics_volume_requires_cohort",
+    "def": "CHECK (((aggregate_volume IS NULL) OR ((aggregate_leads IS NOT NULL) AND (aggregate_leads >= 5))))"
+  },
+  {
+    "table_name": "opportunities",
+    "conname": "opportunities_estimated_value_check",
+    "def": "CHECK (((estimated_value IS NULL) OR (estimated_value >= (0)::numeric)))"
+  },
+  {
+    "table_name": "opportunities",
+    "conname": "opportunities_title_check",
+    "def": "CHECK (((char_length(TRIM(BOTH FROM title)) >= 1) AND (char_length(TRIM(BOTH FROM title)) <= 200)))"
+  },
+  {
+    "table_name": "partners",
+    "conname": "partners_display_name_check",
+    "def": "CHECK (((char_length(TRIM(BOTH FROM display_name)) >= 1) AND (char_length(TRIM(BOTH FROM display_name)) <= 160)))"
+  },
+  {
+    "table_name": "partners",
+    "conname": "partners_not_own_sponsor",
+    "def": "CHECK (((sponsor_id IS NULL) OR (sponsor_id <> id)))"
+  },
+  {
+    "table_name": "pipeline_stages",
+    "conname": "pipeline_stages_name_check",
+    "def": "CHECK (((char_length(TRIM(BOTH FROM name)) >= 1) AND (char_length(TRIM(BOTH FROM name)) <= 80)))"
+  },
+  {
+    "table_name": "pipeline_stages",
+    "conname": "pipeline_stages_position_check",
+    "def": "CHECK ((\"position\" >= 0))"
+  },
+  {
+    "table_name": "pipeline_stages",
+    "conname": "pipeline_stages_terminal_exclusive",
+    "def": "CHECK ((NOT (is_won AND is_lost)))"
+  }
+]
+
+===== CONTENIDO (recuentoos) =====
+[
+  {
+    "t": "profiles",
+    "n": 1
+  },
+  {
+    "t": "partners",
+    "n": 0
+  },
+  {
+    "t": "network_metrics",
+    "n": 0
+  },
+  {
+    "t": "pipeline_stages",
+    "n": 0
+  },
+  {
+    "t": "contacts",
+    "n": 0
+  },
+  {
+    "t": "opportunities",
+    "n": 0
+  },
+  {
+    "t": "activities",
+    "n": 0
+  },
+  {
+    "t": "calendar_events",
+    "n": 0
+  }
+]
