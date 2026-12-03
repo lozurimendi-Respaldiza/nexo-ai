@@ -1,7 +1,19 @@
 import { AppNavigation } from "@/components/app-navigation";
 import { LocalDate, LocalDateTime } from "@/components/local-date-time";
 import Link from "next/link";
-import { getWorkspaceContext } from "@/lib/workspace-context";
+import { getNetworkContext, toScope } from "@/lib/network/context";
+import {
+  listActivities,
+  listContacts,
+  listLeads,
+  listNbaEvents,
+  listTasks,
+  type ActivityView,
+  type ContactView,
+  type LeadView,
+  type NbaEventView,
+  type TaskView,
+} from "@/lib/network/repository";
 import { CopyMessageButton } from "./copy-message-button";
 import { registerRecommendationAction, executeRecommendationAction, dismissRecommendationAction } from "./actions";
 
@@ -9,7 +21,7 @@ export const dynamic = "force-dynamic";
 
 type Recommendation = {
   id: string;
-  kind: "task" | "opportunity";
+  kind: "lead" | "task";
   /** Etapa comercial que identifica el ciclo actual de recomendación. */
   stage?: string;
   title: string;
@@ -26,8 +38,7 @@ type Recommendation = {
   scoreFactors: { label: string; points: number }[];
 };
 
-const terminalStages = new Set(["won", "lost"]);
-const completedTaskStatuses = new Set(["done", "completed", "cancelled", "canceled", "closed"]);
+const completedTaskStatuses = new Set(["completed", "cancelled", "canceled"]);
 
 function daysBetween(earlier: string, later: Date) {
   return Math.floor((later.getTime() - new Date(earlier).getTime()) / 86_400_000);
@@ -41,104 +52,131 @@ function money(value: number, currency = "EUR") {
   }
 }
 
+/**
+ * Fecha de referencia de una actividad: si se completó, si se programó o, en
+ * su defecto, cuando se registró.
+ */
+function activityDate(activity: {
+  completedAt: string | null;
+  scheduledAt: string | null;
+  createdAt: string;
+}) {
+  return activity.completedAt ?? activity.scheduledAt ?? activity.createdAt;
+}
+
+/**
+ * Valor esperado de un lead: el importe ponderado por la puntuación de
+ * cualificación (0-100). En el modelo de red no hay probabilidad comercial.
+ */
+function expectedValueOf(lead: {
+  value: number;
+  score: number | null;
+}): number | null {
+  if (lead.value == null || lead.score == null) return null;
+  if (!Number.isFinite(lead.value) || !Number.isFinite(lead.score)) return null;
+
+  return Math.max(0, lead.value) * Math.min(100, Math.max(0, lead.score)) / 100;
+}
+
+/** Puntos por etapa: la posición en el recorrido comercial marca el avance. */
+function stagePoints(stagePosition: number) {
+  return Math.min(15, 5 + Math.max(0, stagePosition) * 2);
+}
+
+function priorityPoints(priority: string) {
+  const value = priority.toLowerCase();
+  if (value === "urgent" || value === "urgente") return 15;
+  if (value === "high" || value === "alta") return 10;
+  if (value === "medium" || value === "normal" || value === "media") return 5;
+  return 0;
+}
+
 export default async function NextBestActionPage() {
-  const { supabase, workspaceId, role } = await getWorkspaceContext();
+  const context = await getNetworkContext();
+  const scope = toScope(context);
   const now = new Date();
-  const [
-    { data: opportunities, error: opportunitiesError },
-    { data: tasks, error: tasksError },
-    { data: activities, error: activitiesError },
-    { data: contacts, error: contactsError },
-  ] = await Promise.all([
-    supabase.from("opportunities")
-      .select("id,title,value,currency,stage,probability,next_action_at,updated_at,contact_id")
-      .eq("workspace_id", workspaceId)
-      .order("updated_at", { ascending: false })
-      .limit(250),
-    supabase.from("tasks")
-      .select("id,title,description,status,priority,due_at,contact_id,opportunity_id")
-      .eq("workspace_id", workspaceId)
-      .order("due_at", { ascending: true })
-      .limit(250),
-    supabase.from("activities")
-      .select("id,subject,occurred_at,contact_id,opportunity_id")
-      .eq("workspace_id", workspaceId)
-      .order("occurred_at", { ascending: false })
-      .limit(1000),
-    supabase.from("contacts")
-      .select("id,first_name,last_name,company")
-      .eq("workspace_id", workspaceId)
-      .limit(500),
-  ]);
+
+  let leads: LeadView[] = [];
+  let tasks: TaskView[] = [];
+  let activities: ActivityView[] = [];
+  let contacts: ContactView[] = [];
+  let nbaEvents: NbaEventView[] = [];
+  let hasError = false;
+
+  try {
+    const [leadList, taskList, activityList, contactList, eventList] =
+      await Promise.all([
+        listLeads(scope),
+        listTasks(scope),
+        listActivities(scope, { limit: 1000 }),
+        listContacts(scope),
+        listNbaEvents(scope, { limit: 500 }),
+      ]);
+
+    leads = leadList;
+    tasks = taskList;
+    activities = activityList;
+    contacts = contactList;
+    nbaEvents = eventList;
+  } catch {
+    hasError = true;
+  }
 
   const todayKey = now.toISOString().slice(0, 10);
-  const { data: todaysEvents, error: eventsError } = await supabase
-    .from("nba_recommendation_events")
-    .select("id,recommendation_key,status")
-    .eq("workspace_id", workspaceId)
-    .eq("recommendation_date", todayKey);
 
-  const hasError = opportunitiesError || tasksError || activitiesError || contactsError || eventsError;
-  const eventByKey = new Map<string, { id: string; status: string }>(
-    (todaysEvents ?? []).map((event): [string, { id: string; status: string }] => [
-      event.recommendation_key,
-      { id: event.id, status: event.status },
-    ])
-  );
   const contactMap = new Map<string, string>(
-    (contacts ?? []).map((contact): [string, string] => [
-      contact.id,
-      [contact.first_name, contact.last_name].filter(Boolean).join(" ") || contact.company || "Contacto",
-    ])
+    contacts.map((contact) => [contact.id, contact.fullName])
   );
-  const latestByOpportunity = new Map<string, string>();
+
+  const eventByKey = new Map<string, { id: string; status: string }>(
+    nbaEvents
+      .filter((event) => event.recommendationDate === todayKey)
+      .map((event) => [
+        event.recommendationKey,
+        { id: event.id, status: event.status },
+      ])
+  );
+
+  const latestByLead = new Map<string, string>();
   const latestByContact = new Map<string, string>();
-  for (const activity of activities ?? []) {
-    if (activity.opportunity_id && !latestByOpportunity.has(activity.opportunity_id)) {
-      latestByOpportunity.set(activity.opportunity_id, activity.occurred_at);
+  for (const activity of activities) {
+    const when = activityDate(activity);
+    if (activity.leadId && !latestByLead.has(activity.leadId)) {
+      latestByLead.set(activity.leadId, when);
     }
-    if (activity.contact_id && !latestByContact.has(activity.contact_id)) {
-      latestByContact.set(activity.contact_id, activity.occurred_at);
+    if (activity.contactId && !latestByContact.has(activity.contactId)) {
+      latestByContact.set(activity.contactId, when);
     }
   }
 
   const recommendations: Recommendation[] = [];
-  const activeOpportunities = (opportunities ?? []).filter((item) => !terminalStages.has(item.stage));
+  const activeLeads = leads.filter((item) => !item.isWon && !item.isLost);
   // Si se alcanza el límite de consulta, no podemos asegurar que el historial
-  // de actividades esté completo para todas las oportunidades.
-  const activityHistoryMayBeTruncated = (activities ?? []).length >= 1000;
+  // de actividades esté completo para todos los leads.
+  const activityHistoryMayBeTruncated = activities.length >= 1000;
 
-  const expectedValues = activeOpportunities.flatMap((item) => {
-    if (item.value == null || item.probability == null) return [];
-    const value = Number(item.value);
-    const probability = Number(item.probability);
-    if (!Number.isFinite(value) || !Number.isFinite(probability)) return [];
-    return [Math.max(0, value) * Math.min(100, Math.max(0, probability)) / 100];
-  });
+  const expectedValues = activeLeads
+    .map((item) => expectedValueOf(item))
+    .filter((value): value is number => value !== null);
   const maxExpectedValue = Math.max(0, ...expectedValues);
 
-  for (const task of tasks ?? []) {
-    if (completedTaskStatuses.has((task.status || "").toLowerCase())) continue;
-    const due = task.due_at ? new Date(task.due_at) : null;
+  for (const task of tasks) {
+    if (completedTaskStatuses.has(String(task.status || "").toLowerCase())) continue;
+    const due = task.dueAt ? new Date(task.dueAt) : null;
     const overdue = !!due && due.getTime() < now.getTime();
     const dueSoon = !!due && !overdue && due.getTime() <= now.getTime() + 3 * 86_400_000;
     if (!overdue && !dueSoon) continue;
 
-    const contactName = task.contact_id ? contactMap.get(task.contact_id) : undefined;
-    const opportunity = task.opportunity_id ? (opportunities ?? []).find((item) => item.id === task.opportunity_id) : undefined;
-    const overdueDays = overdue ? Math.max(1, daysBetween(task.due_at!, now)) : 0;
+    const contactName = task.contactId ? contactMap.get(task.contactId) : undefined;
+    const lead = task.leadId ? leads.find((item) => item.id === task.leadId) : undefined;
+    const overdueDays = overdue ? Math.max(1, daysBetween(task.dueAt!, now)) : 0;
     const daysUntilDue = dueSoon && due ? Math.max(0, Math.ceil((due.getTime() - now.getTime()) / 86_400_000)) : 0;
     const urgencyPoints = overdue
       ? Math.min(85, 55 + overdueDays * 2)
       : Math.max(25, 45 - daysUntilDue * 7);
-    const priorityPoints = ["urgent", "urgente"].includes((task.priority || "").toLowerCase())
-      ? 15
-      : ["high", "alta"].includes((task.priority || "").toLowerCase())
-        ? 10
-        : ["medium", "normal", "media"].includes((task.priority || "").toLowerCase()) ? 5 : 0;
     const scoreFactors = [
       { label: overdue ? `Retraso (${overdueDays} días)` : `Vence en ${daysUntilDue} días`, points: urgencyPoints },
-      { label: `Prioridad ${task.priority || "no definida"}`, points: priorityPoints },
+      { label: `Prioridad ${task.priority || "no definida"}`, points: priorityPoints(task.priority) },
     ];
     const score = Math.min(100, Math.round(scoreFactors.reduce((total, factor) => total + factor.points, 0)));
     recommendations.push({
@@ -146,25 +184,25 @@ export default async function NextBestActionPage() {
       kind: "task",
       title: task.title,
       score,
-     reason: overdue
+      reason: overdue
   ? "La tarea está vencida. Mantenerla pendiente puede retrasar el avance comercial."
   : "La tarea tiene un vencimiento próximo. Conviene reservar tiempo para completarla.",
       action: overdue ? "Resolver la tarea vencida y actualizar su estado." : "Completar o preparar esta tarea antes de su vencimiento.",
       message: task.description || `Seguimiento pendiente${contactName ? ` con ${contactName}` : ""}: ${task.title}.`,
-      href: opportunity ? `/opportunities/${opportunity.id}` : task.contact_id ? `/contacts/${task.contact_id}` : "/dashboard",
+      href: lead ? `/opportunities/${lead.id}` : task.contactId ? `/contacts/${task.contactId}` : "/dashboard",
       contactName,
-      dueAt: task.due_at,
+      dueAt: task.dueAt,
       label: overdue ? "Tarea vencida" : "Vence pronto",
       scoreFactors,
     });
   }
 
-  for (const opportunity of activeOpportunities) {
-    const contactName = opportunity.contact_id ? contactMap.get(opportunity.contact_id) : undefined;
-    const lastActivity = latestByOpportunity.get(opportunity.id)
-      ?? (opportunity.contact_id ? latestByContact.get(opportunity.contact_id) : undefined);
+  for (const lead of activeLeads) {
+    const contactName = lead.contactId ? contactMap.get(lead.contactId) : undefined;
+    const lastActivity = latestByLead.get(lead.id)
+      ?? (lead.contactId ? latestByContact.get(lead.contactId) : undefined);
     const lastTouchDays = lastActivity ? Math.max(0, daysBetween(lastActivity, now)) : null;
-    const nextAt = opportunity.next_action_at ? new Date(opportunity.next_action_at) : null;
+    const nextAt = lead.nextActionAt ? new Date(lead.nextActionAt) : null;
     const nextOverdue = !!nextAt && nextAt.getTime() < now.getTime();
     const daysUntilNext = nextAt && !nextOverdue
       ? Math.max(0, Math.ceil((nextAt.getTime() - now.getTime()) / 86_400_000))
@@ -177,14 +215,14 @@ export default async function NextBestActionPage() {
     let urgencyPoints = 0;
     let urgencyLabel = "Próxima acción programada a más de 3 días";
     if (nextOverdue) {
-      const lateDays = Math.max(1, daysBetween(opportunity.next_action_at!, now));
+      const lateDays = Math.max(1, daysBetween(lead.nextActionAt!, now));
       urgencyPoints = Math.min(40, 30 + lateDays * 2);
       urgencyLabel = `Acción vencida (${lateDays} días)`;
     } else if (nextSoon) {
       const days = daysUntilNext ?? 0;
       urgencyPoints = Math.max(15, 30 - days * 5);
       urgencyLabel = days === 0 ? "Acción prevista hoy" : `Acción prevista en ${days} días`;
-    } else if (!opportunity.next_action_at) {
+    } else if (!lead.nextActionAt) {
       urgencyPoints = 18;
       urgencyLabel = "Sin próxima acción programada";
     }
@@ -201,41 +239,30 @@ export default async function NextBestActionPage() {
         ? "Historial incompleto (sin puntuación)"
         : "Sin actividad registrada (sin puntuación)";
 
-    const stagePoints: Record<string, number> = {
-      new: 5, contacted: 8, qualified: 11, proposal: 13, negotiation: 15,
-    };
-    const stageValue = stagePoints[opportunity.stage] ?? 5;
-
-    const hasExpectedValueData = opportunity.value != null && opportunity.probability != null
-      && Number.isFinite(Number(opportunity.value))
-      && Number.isFinite(Number(opportunity.probability));
-    const expectedValue = hasExpectedValueData
-      ? Math.max(0, Number(opportunity.value))
-        * Math.min(100, Math.max(0, Number(opportunity.probability))) / 100
-      : null;
+    const expectedValue = expectedValueOf(lead);
     const valuePoints = expectedValue !== null && maxExpectedValue > 0
       ? Math.round(20 * Math.sqrt(expectedValue / maxExpectedValue))
       : 0;
-    const valueLabel = hasExpectedValueData
+    const valueLabel = expectedValue !== null
       ? "Valor esperado relativo"
       : "Valor esperado sin datos completos (0 puntos)";
 
     const scoreFactors = [
       { label: urgencyLabel, points: urgencyPoints },
       { label: inactivityLabel, points: inactivityPoints },
-      { label: `Etapa: ${opportunity.stage}`, points: stageValue },
+      { label: `Etapa: ${lead.stageName}`, points: stagePoints(lead.stagePosition) },
       { label: valueLabel, points: valuePoints },
     ];
     const score = Math.min(100, scoreFactors.reduce((total, factor) => total + factor.points, 0));
 
-    // Solo se muestran oportunidades que necesitan atención: vencimiento próximo/vencido,
+    // Solo se muestran leads que necesitan atención: vencimiento próximo/vencido,
     // ausencia de seguimiento o inactividad relevante.
-    const needsAttention = nextOverdue || nextSoon || !opportunity.next_action_at
+    const needsAttention = nextOverdue || nextSoon || !lead.nextActionAt
       || lastTouchDays === null || lastTouchDays >= 14;
     if (!needsAttention) continue;
 
     let label = "Seguimiento recomendado";
-    let reason = "La oportunidad requiere una revisión de seguimiento.";
+    let reason = "El lead requiere una revisión de seguimiento.";
     let action = "Revisar el estado comercial y registrar el siguiente paso.";
     if (nextOverdue) {
       label = "Acción vencida";
@@ -247,42 +274,38 @@ export default async function NextBestActionPage() {
       action = "Preparar el contacto y ejecutar el siguiente paso en la fecha prevista.";
     } else if (lastTouchDays === null) {
       label = "Sin actividad registrada";
-      reason = "No hay interacciones registradas para esta oportunidad ni para el contacto asociado.";
+      reason = "No hay interacciones registradas para este lead ni para el contacto asociado.";
       action = "Realizar el primer seguimiento y registrar el resultado en el historial.";
-    } else if (!opportunity.next_action_at && lastTouchDays >= 14) {
+    } else if (!lead.nextActionAt && lastTouchDays >= 14) {
       label = "Sin próximo paso";
       reason = `La última interacción fue hace ${lastTouchDays} días y no hay una próxima acción programada.`;
       action = "Definir una acción concreta y fijar una fecha de seguimiento.";
     } else if (lastTouchDays >= 14) {
       label = "Seguimiento atrasado";
       reason = `Han pasado ${lastTouchDays} días desde la última interacción registrada.`;
-      action = "Reactivar la conversación y confirmar si la oportunidad sigue vigente.";
+      action = "Reactivar la conversación y confirmar si el lead sigue vigente.";
     }
 
-    const stageLabel: Record<string, string> = {
-      new: "nuevo contacto", contacted: "contactado", qualified: "cualificado",
-      proposal: "propuesta enviada", negotiation: "en negociación",
-    };
     const greeting = contactName ? `Hola ${contactName.split(" ")[0]},` : "Hola,";
-    const message = opportunity.stage === "proposal"
-      ? `${greeting} quería confirmar si has podido revisar la propuesta de ${opportunity.title}. ¿Te parece que concretemos los siguientes pasos?`
-      : opportunity.stage === "negotiation"
-        ? `${greeting} quería retomar nuestra conversación sobre ${opportunity.title} y revisar qué puntos quedan pendientes para avanzar. ¿Cuándo te viene bien hablar?`
-        : `${greeting} quería hacer seguimiento de ${opportunity.title}, que tenemos en fase de ${stageLabel[opportunity.stage] || opportunity.stage}. ¿Sigue siendo una prioridad para vosotros?`;
+    const message = /propuesta/i.test(lead.stageName)
+      ? `${greeting} quería confirmar si has podido revisar la propuesta de ${lead.title}. ¿Te parece que concretemos los siguientes pasos?`
+      : /negociaci/i.test(lead.stageName)
+        ? `${greeting} quería retomar nuestra conversación sobre ${lead.title} y revisar qué puntos quedan pendientes para avanzar. ¿Cuándo te viene bien hablar?`
+        : `${greeting} quería hacer seguimiento de ${lead.title}, que tenemos en fase de ${lead.stageName}. ¿Sigue siendo una prioridad para vosotros?`;
     recommendations.push({
-      id: `opportunity-${opportunity.id}`,
-      kind: "opportunity",
-      stage: opportunity.stage,
-      title: opportunity.title,
+      id: `lead-${lead.id}`,
+      kind: "lead",
+      stage: lead.stageId,
+      title: lead.title,
       score,
       reason,
       action,
       message,
-      href: `/opportunities/${opportunity.id}`,
+      href: `/opportunities/${lead.id}`,
       contactName,
-      value: Number(opportunity.value || 0),
-      currency: opportunity.currency || "EUR",
-      dueAt: opportunity.next_action_at,
+      value: Number(lead.value || 0),
+      currency: lead.currency || "EUR",
+      dueAt: lead.nextActionAt,
       label,
       scoreFactors,
     });
@@ -291,7 +314,7 @@ export default async function NextBestActionPage() {
   recommendations.sort((a, b) => b.score - a.score || (b.value ?? 0) - (a.value ?? 0));
   const visible = recommendations.slice(0, 15);
   const taskCount = visible.filter((item) => item.kind === "task").length;
-  const opportunityCount = visible.length - taskCount;
+  const leadCount = visible.length - taskCount;
 
 
   return (
@@ -355,7 +378,9 @@ export default async function NextBestActionPage() {
         </header>
 
         <div className="mt-6">
-          <AppNavigation role={role} />
+          <AppNavigation
+            role={context.role}
+          />
         </div>
 
         {hasError ? (
@@ -375,7 +400,7 @@ export default async function NextBestActionPage() {
             <section className="mt-7 grid gap-4 sm:grid-cols-3">
               <Metric label="Acciones prioritarias" value={String(visible.length)} />
               <Metric label="Tareas" value={String(taskCount)} />
-              <Metric label="Oportunidades" value={String(opportunityCount)} />
+              <Metric label="Leads" value={String(leadCount)} />
             </section>
 
             <div className="mt-8 flex flex-wrap items-end justify-between gap-3">
@@ -416,7 +441,7 @@ export default async function NextBestActionPage() {
                           </span>
                           <span className="nexo-muted text-xs">
                             #{index + 1} ·{" "}
-                            {item.kind === "task" ? "Tarea" : "Oportunidad"}
+                            {item.kind === "task" ? "Tarea" : "Lead"}
                           </span>
                         </div>
 
@@ -430,7 +455,7 @@ export default async function NextBestActionPage() {
                           </p>
                         )}
 
-                        {item.kind === "opportunity" && (
+                        {item.kind === "lead" && (
                           <p className="nexo-muted mt-1 text-sm">
                             Valor: {money(item.value ?? 0, item.currency)}
                           </p>
@@ -519,14 +544,14 @@ export default async function NextBestActionPage() {
                         >
                           {(() => {
                             const targetId = item.id.replace(
-                              /^(opportunity|task)-/,
+                              /^(lead|task)-/,
                               ""
                             );
-                            // Cada cambio de etapa abre un nuevo ciclo NBA para la oportunidad.
+                            // Cada cambio de etapa abre un nuevo ciclo NBA para el lead.
                             // Las tareas mantienen una única recomendación diaria por tarea.
                             const key =
-                              item.kind === "opportunity"
-                                ? `opportunity:${targetId}:${item.stage || "new"}`
+                              item.kind === "lead"
+                                ? `lead:${targetId}:${item.stage || ""}`
                                 : `task:${targetId}`;
                             const tracked = eventByKey.get(key);
 
@@ -585,7 +610,9 @@ export default async function NextBestActionPage() {
 
                             if (tracked?.status === "dismissed") {
                               return (
-                                <p className="nexo-muted text-xs">
+                                <p
+                                  className="nexo-muted text-xs"
+                                >
                                   Recomendación descartada hoy.
                                 </p>
                               );
@@ -639,7 +666,7 @@ export default async function NextBestActionPage() {
                 </h3>
                 <p className="nexo-muted mt-2 text-sm">
                   Registra tareas, próximas acciones o interacciones para que
-                  NEXO AI pueda ordenar el seguimiento.
+                  NEXUS AI pueda ordenar el seguimiento.
                 </p>
                 <Link
                   href="/opportunities"
@@ -657,15 +684,15 @@ export default async function NextBestActionPage() {
 
             <p className="nexo-muted mt-6 text-xs leading-5">
               Registrar una recomendación crea una referencia diaria. Al
-              marcarla ejecutada, NEXO AI registra una actividad vinculada a la
-              oportunidad o completa la tarea asociada. Las recomendaciones se
-              calculan bajo demanda con reglas transparentes. Los datos
-              ausentes no reciben puntos por inactividad ni por valor esperado.
-              No se envían mensajes ni se modifican registros automáticamente.
-              El índice es una regla operativa explicable, no una predicción
-              estadística de cierre. El valor esperado usa el importe y la
-              probabilidad registrados; la comparación económica es relativa a
-              las oportunidades activas de este espacio.
+              marcarla ejecutada, se cierra la recomendación y queda
+              registrada su ejecución. Las recomendaciones se calculan bajo
+              demanda con reglas transparentes. Los datos ausentes no reciben
+              puntos por inactividad ni por valor esperado. No se envían
+              mensajes ni se modifican registros automáticamente. El índice es
+              una regla operativa explicable, no una predicción estadística de
+              cierre. El valor esperado usa el importe y la puntuación de
+              cualificación registrados; la comparación económica es relativa a
+              los leads activos de esta cartera.
             </p>
           </>
         )}

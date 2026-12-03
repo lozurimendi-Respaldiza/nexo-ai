@@ -1,12 +1,16 @@
 
 import Link from "next/link";
-import type { Tables } from "@/lib/supabase/database.types";
-
-type ContactValues = Partial<Tables<"contacts">>;
+import type { ContactView } from "@/lib/network/repository";
+import {
+  CONTACT_STATUSES,
+  CONTACT_STATUS_LABELS,
+  SERVICE_VERTICALS,
+  VERTICAL_LABELS,
+} from "@/lib/network/verticals";
 
 type ContactFormProps = {
   action: (formData: FormData) => void | Promise<void>;
-  contact?: ContactValues;
+  contact?: ContactView;
   submitLabel: string;
 };
 
@@ -14,6 +18,18 @@ const inputClass =
   "nexo-field mt-1 w-full rounded-lg px-3 py-2.5 text-sm transition focus:outline-none focus:ring-2";
 
 const labelClass = "block text-sm font-medium";
+
+/** Convierte una marca de tiempo ISO en el valor que espera un datetime-local. */
+function toLocalInputValue(value: string | null | undefined) {
+  if (!value) return "";
+
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+
+  const pad = (number: number) => String(number).padStart(2, "0");
+
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
 
 export function ContactForm({
   action,
@@ -24,23 +40,13 @@ export function ContactForm({
     <form action={action} className="space-y-5">
       <div className="grid gap-5 sm:grid-cols-2">
         <label className={labelClass}>
-          Nombre *
+          Nombre completo *
           <input
             className={inputClass}
-            name="first_name"
+            name="full_name"
             required
             maxLength={100}
-            defaultValue={contact?.first_name ?? ""}
-          />
-        </label>
-
-        <label className={labelClass}>
-          Apellidos
-          <input
-            className={inputClass}
-            name="last_name"
-            maxLength={100}
-            defaultValue={contact?.last_name ?? ""}
+            defaultValue={contact?.fullName ?? ""}
           />
         </label>
 
@@ -92,15 +98,78 @@ export function ContactForm({
           <select
             className={inputClass}
             name="status"
-            defaultValue={contact?.status ?? "new"}
+            defaultValue={contact?.status ?? "lead"}
           >
-            <option value="new">Nuevo</option>
-            <option value="contacted">Contactado</option>
-            <option value="qualified">Cualificado</option>
-            <option value="inactive">Inactivo</option>
+            {CONTACT_STATUSES.map((status) => (
+              <option key={status} value={status}>
+                {CONTACT_STATUS_LABELS[status]}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <label className={labelClass}>
+          Vertical
+          <select
+            className={inputClass}
+            name="vertical"
+            defaultValue={contact?.vertical ?? "other"}
+          >
+            {SERVICE_VERTICALS.map((vertical) => (
+              <option key={vertical} value={vertical}>
+                {VERTICAL_LABELS[vertical]}
+              </option>
+            ))}
           </select>
         </label>
       </div>
+
+      <fieldset className="space-y-5">
+        <legend className="text-sm font-semibold">Datos personales</legend>
+
+        <div className="grid gap-5 sm:grid-cols-2">
+          <label className={labelClass}>
+            Finalidad del tratamiento
+            <input
+              className={inputClass}
+              name="purpose"
+              maxLength={500}
+              placeholder="Ej. Oferta comercial de energía"
+              defaultValue={contact?.purpose ?? ""}
+            />
+          </label>
+
+          <label className={labelClass}>
+            Base legal
+            <input
+              className={inputClass}
+              name="legal_basis"
+              maxLength={100}
+              placeholder="Ej. Consentimiento"
+              defaultValue={contact?.legalBasis ?? ""}
+            />
+          </label>
+
+          <label className={labelClass}>
+            Consentimiento
+            <input
+              className={inputClass}
+              name="consent_at"
+              type="datetime-local"
+              defaultValue={toLocalInputValue(contact?.consentAt)}
+            />
+          </label>
+
+          <label className="flex items-center gap-2 pt-6 text-sm font-medium">
+            <input
+              name="do_not_contact"
+              type="checkbox"
+              defaultChecked={contact?.doNotContact ?? false}
+            />
+            No contactar
+          </label>
+        </div>
+      </fieldset>
 
       <label className={labelClass}>
         Notas

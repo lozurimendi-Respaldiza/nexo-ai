@@ -1,10 +1,10 @@
 
 import Link from "next/link";
-import { getWorkspaceContext } from "@/lib/workspace-context";
+import { getNetworkContext } from "@/lib/network/context";
 import { ImportContactsClient } from "./import-contacts-client";
 
 export default async function ImportContactsPage() {
-  await getWorkspaceContext();
+  await getNetworkContext();
 
   return (
     <main className="nexo-page px-5 py-8 sm:px-8">

@@ -13,31 +13,28 @@ type CalendarEvent = {
   id: string;
   title: string;
   description: string | null;
-  starts_at: string;
-  ends_at: string;
-  contact_id: string | null;
-  opportunity_id: string | null;
-  created_by: string;
+  startsAt: string;
+  endsAt: string;
+  contactId: string | null;
+  leadId: string | null;
 };
 
 type Contact = {
   id: string;
-  first_name: string;
-  last_name: string | null;
+  fullName: string;
   company: string | null;
 };
 
-type Opportunity = {
+type Lead = {
   id: string;
   title: string;
-  next_action_at: string | null;
+  nextActionAt: string | null;
 };
 
 type Props = {
   events: CalendarEvent[];
   contacts: Contact[];
-  opportunities: Opportunity[];
-  currentUserId: string;
+  leads: Lead[];
   error?: string;
   saved?: boolean;
   deleted?: boolean;
@@ -81,8 +78,7 @@ function addDays(date: Date, amount: number) {
 export default function CalendarClient({
   events,
   contacts,
-  opportunities,
-  currentUserId,
+  leads,
   error,
   saved,
   deleted,
@@ -118,7 +114,7 @@ export default function CalendarClient({
     const map = new Map<string, CalendarEvent[]>();
 
     for (const event of events) {
-      const key = dateKey(new Date(event.starts_at));
+      const key = dateKey(new Date(event.startsAt));
       const list = map.get(key) ?? [];
       list.push(event);
       map.set(key, list);
@@ -127,37 +123,37 @@ export default function CalendarClient({
     for (const list of map.values()) {
       list.sort(
         (a, b) =>
-          new Date(a.starts_at).getTime() -
-          new Date(b.starts_at).getTime()
+          new Date(a.startsAt).getTime() -
+          new Date(b.startsAt).getTime()
       );
     }
 
     return map;
   }, [events]);
 
-  const opportunitiesByDay = useMemo(() => {
-    const map = new Map<string, Opportunity[]>();
+  const leadsByDay = useMemo(() => {
+    const map = new Map<string, Lead[]>();
 
-    for (const opportunity of opportunities) {
-      if (!opportunity.next_action_at) continue;
+    for (const lead of leads) {
+      if (!lead.nextActionAt) continue;
 
-      const key = dateKey(new Date(opportunity.next_action_at));
+      const key = dateKey(new Date(lead.nextActionAt));
       const list = map.get(key) ?? [];
 
-      list.push(opportunity);
+      list.push(lead);
       map.set(key, list);
     }
 
     for (const list of map.values()) {
       list.sort(
         (a, b) =>
-          new Date(a.next_action_at!).getTime() -
-          new Date(b.next_action_at!).getTime()
+          new Date(a.nextActionAt!).getTime() -
+          new Date(b.nextActionAt!).getTime()
       );
     }
 
     return map;
-  }, [opportunities]);
+  }, [leads]);
 
   function navigate(direction: number) {
     const next = new Date(selectedDate);
@@ -187,11 +183,9 @@ export default function CalendarClient({
   }
 
   function openEdit(event: CalendarEvent) {
-    if (event.created_by !== currentUserId) return;
-
     setEditing(event);
-    setFormStart(localInputValue(event.starts_at));
-    setFormEnd(localInputValue(event.ends_at));
+    setFormStart(localInputValue(event.startsAt));
+    setFormEnd(localInputValue(event.endsAt));
     setShowForm(true);
   }
 
@@ -375,7 +369,7 @@ export default function CalendarClient({
             {visibleDates.map((date) => {
               const key = dateKey(date);
               const dayEvents = eventsByDay.get(key) ?? [];
-              const dayOpportunities = opportunitiesByDay.get(key) ?? [];
+              const dayLeads = leadsByDay.get(key) ?? [];
               const inMonth = date.getMonth() === selectedDate.getMonth();
               const today = key === dateKey(new Date());
 
@@ -417,17 +411,17 @@ export default function CalendarClient({
                         className="block w-full truncate rounded px-1 py-1 text-left text-[10px] sm:text-xs"
                         style={{
                           backgroundColor:
-                            event.contact_id || event.opportunity_id
+                            event.contactId || event.leadId
                               ? "var(--accent-soft)"
                               : "var(--surface-secondary)",
                           color:
-                            event.contact_id || event.opportunity_id
+                            event.contactId || event.leadId
                               ? "var(--accent)"
                               : "var(--ink)",
                         }}
                         title={event.title}
                       >
-                        {formatDate(new Date(event.starts_at), {
+                        {formatDate(new Date(event.startsAt), {
                           hour: "2-digit",
                           minute: "2-digit",
                         })}{" "}
@@ -435,22 +429,22 @@ export default function CalendarClient({
                       </button>
                     ))}
 
-                    {dayOpportunities.slice(0, 3).map((opportunity) => (
+                    {dayLeads.slice(0, 3).map((lead) => (
                       <Link
-                        key={opportunity.id}
-                        href={`/opportunities/${opportunity.id}`}
+                        key={lead.id}
+                        href={`/opportunities/${lead.id}`}
                         className="block w-full truncate rounded px-1 py-1 text-left text-[10px] sm:text-xs"
                         style={{
                           backgroundColor: "var(--warning-soft)",
                           color: "var(--warning)",
                         }}
-                        title={`Próxima acción: ${opportunity.title}`}
+                        title={`Próxima acción: ${lead.title}`}
                       >
-                        {formatDate(new Date(opportunity.next_action_at!), {
+                        {formatDate(new Date(lead.nextActionAt!), {
                           hour: "2-digit",
                           minute: "2-digit",
                         })}{" "}
-                        {opportunity.title}
+                        {lead.title}
                       </Link>
                     ))}
 
@@ -463,12 +457,12 @@ export default function CalendarClient({
                       </p>
                     )}
 
-                    {dayOpportunities.length > 3 && (
+                    {dayLeads.length > 3 && (
                       <p
                         className="text-[10px]"
                         style={{ color: "var(--warning)" }}
                       >
-                        +{dayOpportunities.length - 3} oportunidades más
+                        +{dayLeads.length - 3} leads más
                       </p>
                     )}
                   </div>
@@ -484,7 +478,7 @@ export default function CalendarClient({
           {visibleDates.map((date) => {
             const key = dateKey(date);
             const dayEvents = eventsByDay.get(key) ?? [];
-            const dayOpportunities = opportunitiesByDay.get(key) ?? [];
+            const dayLeads = leadsByDay.get(key) ?? [];
 
             return (
               <div
@@ -515,7 +509,7 @@ export default function CalendarClient({
                         className="text-xs"
                         style={{ color: "var(--accent)" }}
                       >
-                        {formatDate(new Date(event.starts_at), {
+                        {formatDate(new Date(event.startsAt), {
                           hour: "2-digit",
                           minute: "2-digit",
                         })}
@@ -526,10 +520,10 @@ export default function CalendarClient({
                     </button>
                   ))}
 
-                  {dayOpportunities.map((opportunity) => (
+                  {dayLeads.map((lead) => (
                     <Link
-                      key={opportunity.id}
-                      href={`/opportunities/${opportunity.id}`}
+                      key={lead.id}
+                      href={`/opportunities/${lead.id}`}
                       className="block w-full rounded-lg border p-2 text-left"
                       style={{
                         borderColor: "var(--warning)",
@@ -540,7 +534,7 @@ export default function CalendarClient({
                         className="text-xs"
                         style={{ color: "var(--warning)" }}
                       >
-                        {formatDate(new Date(opportunity.next_action_at!), {
+                        {formatDate(new Date(lead.nextActionAt!), {
                           hour: "2-digit",
                           minute: "2-digit",
                         })}
@@ -550,7 +544,7 @@ export default function CalendarClient({
                         className="mt-1 block text-sm"
                         style={{ color: "var(--ink)" }}
                       >
-                        {opportunity.title}
+                        {lead.title}
                       </span>
                     </Link>
                   ))}
@@ -574,8 +568,6 @@ export default function CalendarClient({
         <div className="nexo-card mt-5 rounded-xl p-4">
           <div className="space-y-3">
             {(eventsByDay.get(dateKey(selectedDate)) ?? []).map((event) => {
-              const editable = event.created_by === currentUserId;
-
               return (
                 <article key={event.id} className="nexo-card rounded-lg p-4">
                   <div className="flex flex-wrap items-start justify-between gap-3">
@@ -590,12 +582,12 @@ export default function CalendarClient({
                         className="mt-1 text-sm"
                         style={{ color: "var(--accent)" }}
                       >
-                        {formatDate(new Date(event.starts_at), {
+                        {formatDate(new Date(event.startsAt), {
                           hour: "2-digit",
                           minute: "2-digit",
                         })}
                         {" – "}
-                        {formatDate(new Date(event.ends_at), {
+                        {formatDate(new Date(event.endsAt), {
                           hour: "2-digit",
                           minute: "2-digit",
                         })}
@@ -609,54 +601,50 @@ export default function CalendarClient({
                         className="mt-2 text-xs"
                         style={{ color: "var(--muted)" }}
                       >
-                        {event.contact_id ? "Cita vinculada a contacto" : ""}
-                        {event.contact_id && event.opportunity_id ? " · " : ""}
-                        {event.opportunity_id
-                          ? "Cita vinculada a oportunidad"
-                          : ""}
-                        {!event.contact_id && !event.opportunity_id
+                        {event.contactId ? "Cita vinculada a contacto" : ""}
+                        {event.contactId && event.leadId ? " · " : ""}
+                        {event.leadId ? "Cita vinculada a lead" : ""}
+                        {!event.contactId && !event.leadId
                           ? "Cita privada"
                           : ""}
                       </p>
                     </div>
 
-                    {editable && (
-                      <div className="flex gap-2">
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        onClick={() => openEdit(event)}
+                        className="nexo-field rounded-lg px-3 py-2 text-xs"
+                      >
+                        Editar
+                      </button>
+                      <form action={deleteCalendarEventAction}>
+                        <input
+                          type="hidden"
+                          name="id"
+                          value={event.id}
+                        />
                         <button
-                          type="button"
-                          onClick={() => openEdit(event)}
-                          className="nexo-field rounded-lg px-3 py-2 text-xs"
+                          type="submit"
+                          className="rounded-lg border px-3 py-2 text-xs"
+                          style={{
+                            borderColor: "var(--danger)",
+                            color: "var(--danger)",
+                          }}
                         >
-                          Editar
+                          Eliminar
                         </button>
-                        <form action={deleteCalendarEventAction}>
-                          <input
-                            type="hidden"
-                            name="id"
-                            value={event.id}
-                          />
-                          <button
-                            type="submit"
-                            className="rounded-lg border px-3 py-2 text-xs"
-                            style={{
-                              borderColor: "var(--danger)",
-                              color: "var(--danger)",
-                            }}
-                          >
-                            Eliminar
-                          </button>
-                        </form>
-                      </div>
-                    )}
+                      </form>
+                    </div>
                   </div>
                 </article>
               );
             })}
 
-            {(opportunitiesByDay.get(dateKey(selectedDate)) ?? []).map(
-              (opportunity) => (
+            {(leadsByDay.get(dateKey(selectedDate)) ?? []).map(
+              (lead) => (
                 <article
-                  key={opportunity.id}
+                  key={lead.id}
                   className="rounded-lg border p-4"
                   style={{
                     borderColor: "var(--warning)",
@@ -674,32 +662,32 @@ export default function CalendarClient({
                     className="mt-2 text-sm font-semibold"
                     style={{ color: "var(--ink)" }}
                   >
-                    {opportunity.title}
+                    {lead.title}
                   </p>
 
                   <p
                     className="mt-1 text-sm"
                     style={{ color: "var(--warning)" }}
                   >
-                    {formatDate(new Date(opportunity.next_action_at!), {
+                    {formatDate(new Date(lead.nextActionAt!), {
                       hour: "2-digit",
                       minute: "2-digit",
                     })}
                   </p>
 
                   <Link
-                    href={`/opportunities/${opportunity.id}`}
+                    href={`/opportunities/${lead.id}`}
                     className="mt-3 inline-block text-sm underline"
                     style={{ color: "var(--accent)" }}
                   >
-                    Abrir oportunidad
+                    Abrir lead
                   </Link>
                 </article>
               )
             )}
 
             {(eventsByDay.get(dateKey(selectedDate)) ?? []).length === 0 &&
-              (opportunitiesByDay.get(dateKey(selectedDate)) ?? []).length ===
+              (leadsByDay.get(dateKey(selectedDate)) ?? []).length ===
                 0 && (
                 <p className="nexo-muted py-10 text-center text-sm">
                   No hay citas para este día.
@@ -837,15 +825,13 @@ export default function CalendarClient({
                   Contacto asociado
                   <select
                     name="contact_id"
-                    defaultValue={editing?.contact_id ?? ""}
+                    defaultValue={editing?.contactId ?? ""}
                     className={inputClass}
                   >
                     <option value="">Sin contacto</option>
                     {contacts.map((contact) => (
                       <option key={contact.id} value={contact.id}>
-                        {[contact.first_name, contact.last_name]
-                          .filter(Boolean)
-                          .join(" ") || "Contacto"}
+                        {contact.fullName || "Contacto"}
                         {contact.company ? ` · ${contact.company}` : ""}
                       </option>
                     ))}
@@ -856,24 +842,24 @@ export default function CalendarClient({
                   className="block text-sm"
                   style={{ color: "var(--ink)" }}
                 >
-                  Oportunidad asociada
+                  Lead asociado
                   <select
-                    name="opportunity_id"
-                    defaultValue={editing?.opportunity_id ?? ""}
+                    name="lead_id"
+                    defaultValue={editing?.leadId ?? ""}
                     className={inputClass}
                   >
-                    <option value="">Sin oportunidad</option>
-                    {opportunities.map((opportunity) => (
-                      <option key={opportunity.id} value={opportunity.id}>
-                        {opportunity.title}
+                    <option value="">Sin lead</option>
+                    {leads.map((lead) => (
+                      <option key={lead.id} value={lead.id}>
+                        {lead.title}
                       </option>
                     ))}
                   </select>
                 </label>
 
                 <p className="nexo-muted text-xs">
-                  Si vinculas la cita a un contacto o una oportunidad, será
-                  visible para el equipo. Si no, solo tú podrás verla.
+                  Si vinculas la cita a un contacto o un lead, se guardará en tu
+                  cartera. Si no, la cita queda solo para ti.
                 </p>
 
                 <div

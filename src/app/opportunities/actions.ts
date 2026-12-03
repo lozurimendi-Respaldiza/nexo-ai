@@ -2,122 +2,201 @@
 
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
-import { canManageWorkspace, getWorkspaceContext } from "@/lib/workspace-context";
-
-const STAGES = ["new", "contacted", "qualified", "proposal", "negotiation", "won", "lost"] as const;
-
-async function getContext() {
-  const context = await getWorkspaceContext();
-  return {
-    db: context.supabase,
-    user: context.user,
-    workspaceId: context.workspaceId,
-    role: context.role,
-  };
-}
+import { getNetworkContext, toScope } from "@/lib/network/context";
+import {
+  createLead,
+  deleteLead,
+  getLead,
+  listStages,
+  updateLead,
+} from "@/lib/network/repository";
+import { SERVICE_VERTICALS } from "@/lib/network/verticals";
 
 function readText(formData: FormData, key: string, max = 180) {
   const value = String(formData.get(key) ?? "").trim();
   return value.slice(0, max);
 }
 
+function readVertical(formData: FormData) {
+  const vertical = readText(formData, "vertical", 30);
+  return SERVICE_VERTICALS.includes(
+    vertical as (typeof SERVICE_VERTICALS)[number]
+  )
+    ? vertical
+    : null;
+}
+
+function readScore(formData: FormData) {
+  const raw = readText(formData, "score", 3);
+  if (!raw) return null;
+  const score = Number(raw);
+  if (!Number.isInteger(score) || score < 0 || score > 100) return undefined;
+  return score;
+}
+
+function readValue(formData: FormData) {
+  const raw = readText(formData, "value", 30);
+  if (!raw) return 0;
+  const value = Number(raw);
+  if (!Number.isFinite(value) || value < 0) return undefined;
+  return value;
+}
+
+function readPriority(formData: FormData) {
+  const raw = readText(formData, "priority", 2);
+  if (!raw) return 3;
+  const priority = Number(raw);
+  if (!Number.isInteger(priority) || priority < 0 || priority > 5) {
+    return undefined;
+  }
+  return priority;
+}
+
 export async function createOpportunityAction(formData: FormData) {
-  const { db, user, workspaceId } = await getContext();
+  const context = await getNetworkContext();
+  const scope = toScope(context);
+
   const title = readText(formData, "title", 160);
   const contactId = readText(formData, "contact_id", 64) || null;
-  const valueRaw = readText(formData, "value", 30);
-  const probabilityRaw = readText(formData, "probability", 3);
-  const stage = readText(formData, "stage", 20);
+  const vertical = readVertical(formData);
+  const stageId = readText(formData, "stage_id", 64);
+  const score = readScore(formData);
+  const value = readValue(formData);
+  const priority = readPriority(formData);
+  const currency = readText(formData, "currency", 3) || "EUR";
   const expectedClose = readText(formData, "expected_close_date", 10) || null;
   const nextAction = readText(formData, "next_action_at", 30) || null;
-  const value = Number(valueRaw || 0);
-  const probability = Number(probabilityRaw || 10);
+  const nextActionDescription =
+    readText(formData, "next_action_description", 180) || null;
+  const notes = readText(formData, "notes", 2000) || null;
 
-  if (title.length < 2 || !Number.isFinite(value) || value < 0 ||
-      !Number.isInteger(probability) || probability < 0 || probability > 100 ||
-      !STAGES.includes(stage as (typeof STAGES)[number])) {
+  if (
+    title.length < 2 ||
+    !vertical ||
+    !stageId ||
+    score === undefined ||
+    value === undefined ||
+    priority === undefined
+  ) {
     redirect("/opportunities/new?error=invalid");
   }
 
-  const { data, error } = await db.from("opportunities").insert({
-    workspace_id: workspaceId,
-    created_by: user.id,
-    owner_id: user.id,
-    owner_user_id: user.id,
-    contact_id: contactId,
-    title,
-    value,
-    currency: "EUR",
-    probability,
-    stage,
-    expected_close_date: expectedClose,
-    next_action_at: nextAction,
-  }).select("id").single();
+  // La etapa enviada debe pertenecer al vertical elegido.
+  const stages = await listStages(scope, vertical);
+  if (!stages.some((stage) => stage.id === stageId)) {
+    redirect(
+      `/opportunities/new?error=stage&vertical=${encodeURIComponent(vertical)}`
+    );
+  }
 
-  if (error || !data?.id) redirect("/opportunities/new?error=save");
+  let leadId: string;
+  try {
+    leadId = await createLead(scope, {
+      title,
+      contactId,
+      stageId,
+      vertical,
+      score,
+      estimatedValue: value,
+      currency,
+      priority,
+      expectedCloseDate: expectedClose,
+      nextActionAt: nextAction,
+      nextActionDescription,
+      notes,
+    });
+  } catch {
+    redirect(
+      `/opportunities/new?error=save&vertical=${encodeURIComponent(vertical)}`
+    );
+  }
+
   revalidatePath("/opportunities");
-  redirect(`/opportunities/${data.id}`);
+  revalidatePath("/dashboard");
+  redirect(`/opportunities/${leadId}`);
 }
 
 export async function updateOpportunityAction(formData: FormData) {
-  const { db, user, workspaceId } = await getContext();
+  const context = await getNetworkContext();
+  const scope = toScope(context);
+
   const id = readText(formData, "id", 64);
   const title = readText(formData, "title", 160);
   const contactId = readText(formData, "contact_id", 64) || null;
-  const value = Number(readText(formData, "value", 30));
-  const probability = Number(readText(formData, "probability", 3));
-  const stage = readText(formData, "stage", 20);
+  const vertical = readVertical(formData);
+  const stageId = readText(formData, "stage_id", 64);
+  const score = readScore(formData);
+  const value = readValue(formData);
+  const priority = readPriority(formData);
+  const currency = readText(formData, "currency", 3) || "EUR";
   const expectedClose = readText(formData, "expected_close_date", 10) || null;
   const nextAction = readText(formData, "next_action_at", 30) || null;
+  const nextActionDescription =
+    readText(formData, "next_action_description", 180) || null;
+  const notes = readText(formData, "notes", 2000) || null;
 
-  if (!id || title.length < 2 || !Number.isFinite(value) || value < 0 ||
-      !Number.isInteger(probability) || probability < 0 || probability > 100 ||
-      !STAGES.includes(stage as (typeof STAGES)[number])) {
+  if (
+    !id ||
+    title.length < 2 ||
+    !vertical ||
+    !stageId ||
+    score === undefined ||
+    value === undefined ||
+    priority === undefined
+  ) {
     redirect(`/opportunities/${id}?error=invalid`);
   }
 
-  const { data: previous, error: previousError } = await db.from("opportunities")
-    .select("stage,title,contact_id")
-    .eq("id", id).eq("workspace_id", workspaceId).maybeSingle();
+  const lead = await getLead(scope, id);
+  if (!lead) redirect(`/opportunities/${id}?error=notfound`);
 
-  if (previousError || !previous) redirect(`/opportunities/${id}?error=notfound`);
-
-  const { error } = await db.from("opportunities").update({
-    title, contact_id: contactId, value, probability, stage,
-    expected_close_date: expectedClose, next_action_at: nextAction,
-  }).eq("id", id).eq("workspace_id", workspaceId);
-
-  if (error) redirect(`/opportunities/${id}?error=save`);
-
-  if (previous.stage !== stage) {
-    const { error: historyError } = await db.from("activities").insert({
-      workspace_id: workspaceId,
-      opportunity_id: id,
-      contact_id: contactId,
-      created_by: user.id,
-      owner_user_id: user.id,
-      type: "status_change",
-      subject: `Etapa comercial: ${previous.stage} → ${stage}`,
-      body: `La oportunidad «${title}» cambió de etapa de ${previous.stage} a ${stage}.`,
-    });
-    if (historyError) redirect(`/opportunities/${id}?error=history`);
+  const stages = await listStages(scope, vertical);
+  if (!stages.some((stage) => stage.id === stageId)) {
+    redirect(`/opportunities/${id}?error=stage`);
   }
+
+  try {
+    // El historico de etapas lo escribe la base de datos: aqui no se
+    // insertan actividades a mano. El repositorio guarda tambien el vertical,
+    // de modo que la etapa y el vertical del lead nunca se contradicen.
+    await updateLead(scope, id, {
+      title,
+      contactId,
+      stageId,
+      vertical,
+      score,
+      estimatedValue: value,
+      currency,
+      priority,
+      expectedCloseDate: expectedClose,
+      nextActionAt: nextAction,
+      nextActionDescription,
+      notes,
+    });
+  } catch {
+    redirect(`/opportunities/${id}?error=save`);
+  }
+
   revalidatePath("/opportunities");
   revalidatePath(`/opportunities/${id}`);
+  revalidatePath("/dashboard");
   redirect("/opportunities?saved=1");
 }
 
 export async function deleteOpportunityAction(formData: FormData) {
-  const { db, workspaceId, role } = await getContext();
+  const context = await getNetworkContext();
+  const scope = toScope(context);
+
   const id = readText(formData, "id", 64);
   if (!id) redirect("/opportunities");
-  if (!canManageWorkspace(role)) redirect(`/opportunities/${id}?error=forbidden`);
 
-  const { data, error } = await db.from("opportunities")
-    .delete().eq("id", id).eq("workspace_id", workspaceId)
-    .select("id").maybeSingle();
+  try {
+    await deleteLead(scope, id);
+  } catch {
+    redirect(`/opportunities/${id}?error=delete`);
+  }
 
-  if (error || !data) redirect(`/opportunities/${id}?error=delete`);
   revalidatePath("/opportunities");
+  revalidatePath("/dashboard");
   redirect("/opportunities");
 }

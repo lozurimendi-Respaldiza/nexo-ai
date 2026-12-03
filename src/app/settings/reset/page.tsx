@@ -1,8 +1,7 @@
-﻿
-import Link from "next/link";
+﻿import Link from "next/link";
 import { redirect } from "next/navigation";
-import { getWorkspaceContext } from "@/lib/workspace-context";
-import { ResetWorkspaceForm } from "./reset-workspace-form";
+import { getNetworkContext } from "@/lib/network/context";
+import { ResetPortfolioForm } from "./reset-workspace-form";
 
 type ResetPageProps = {
   searchParams: Promise<{
@@ -11,23 +10,16 @@ type ResetPageProps = {
   }>;
 };
 
-export default async function ResetWorkspacePage({
+export default async function ResetPortfolioPage({
   searchParams,
 }: ResetPageProps) {
-  const { role, supabase, workspaceId } = await getWorkspaceContext();
+  const context = await getNetworkContext();
 
-  if (role !== "owner") {
+  if (!context.isNetworkOwner) {
     redirect("/dashboard");
   }
 
-  const [{ data: workspace }, params] = await Promise.all([
-    supabase
-      .from("workspaces")
-      .select("name")
-      .eq("id", workspaceId)
-      .single(),
-    searchParams,
-  ]);
+  const params = await searchParams;
 
   return (
     <main className="nexo-page min-h-screen px-5 py-8 sm:px-8">
@@ -48,18 +40,18 @@ export default async function ResetWorkspacePage({
             className="text-xs font-semibold tracking-[0.25em]"
             style={{ color: "var(--danger)" }}
           >
-            CONFIGURACIÓN DEL PROPIETARIO
+            CONFIGURACIÓN DEL TITULAR
           </p>
 
           <h1
             className="mt-3 text-2xl font-semibold"
             style={{ color: "var(--ink)" }}
           >
-            Restablecer espacio de trabajo
+            Restablecer mi cartera
           </h1>
 
           <p className="nexo-muted mt-2 text-sm">
-            Espacio: {workspace?.name ?? "Mi espacio de trabajo"}
+            Cartera: {context.partnerName}
           </p>
         </header>
 
@@ -72,8 +64,8 @@ export default async function ResetWorkspacePage({
               border: "1px solid var(--line)",
             }}
           >
-            El espacio de trabajo se ha restablecido correctamente. Puedes
-            comenzar a introducir nuevos datos.
+            Tu cartera se ha restablecido correctamente. Puedes comenzar a
+            introducir nuevos datos.
           </div>
         )}
 
@@ -124,8 +116,8 @@ export default async function ResetWorkspacePage({
             <li>Oportunidades y registros del pipeline.</li>
             <li>Tareas y asignaciones.</li>
             <li>Actividades e historial comercial.</li>
+            <li>Eventos de calendario.</li>
             <li>Recomendaciones y eventos de Next Best Action.</li>
-            <li>Invitaciones pendientes al espacio de trabajo.</li>
           </ul>
         </section>
 
@@ -139,9 +131,10 @@ export default async function ResetWorkspacePage({
 
           <ul className="nexo-muted mt-4 list-disc space-y-2 pl-5 text-sm">
             <li>Tu cuenta de usuario y acceso a NEXO AI.</li>
-            <li>El espacio de trabajo y su nombre.</li>
-            <li>Los miembros actuales y sus roles.</li>
-            <li>La configuración, estructura y permisos de la aplicación.</li>
+            <li>Tu nodo de socio en la red.</li>
+            <li>La estructura de socios, equipos y etapas.</li>
+            <li>Las carteras de tus socios, que no son tuyas.</li>
+            <li>La configuración y los permisos de la aplicación.</li>
           </ul>
         </section>
 
@@ -158,7 +151,7 @@ export default async function ResetWorkspacePage({
             alcance antes de continuar.
           </p>
 
-          <ResetWorkspaceForm />
+          <ResetPortfolioForm />
         </section>
       </div>
     </main>

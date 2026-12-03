@@ -1,23 +1,21 @@
 import { AppNavigation } from "@/components/app-navigation";
 import { LocalDateTime } from "@/components/local-date-time";
 import Link from "next/link";
-import { getWorkspaceContext } from "@/lib/workspace-context";
+import { getNetworkContext, toScope } from "@/lib/network/context";
+import {
+  listActivities,
+  listLeadStageHistory,
+  listLeads,
+  listNbaEvents,
+  type ActivityView,
+  type LeadView,
+  type NbaEventView,
+} from "@/lib/network/repository";
 import { serverSinceIso } from "@/lib/server-time";
 
 export const dynamic = "force-dynamic";
 
 type SearchParams = Promise<{ days?: string }>;
-type EventRow = {
-  id: string;
-  kind: "opportunity" | "task";
-  title_snapshot: string;
-  score: number;
-  status: "recommended" | "executed" | "dismissed";
-  recommended_at: string;
-  acted_at: string | null;
-  opportunity_id: string | null;
-  task_id: string | null;
-};
 
 function utcDateKey(date: Date) {
   return date.toISOString().slice(0, 10);
@@ -64,87 +62,117 @@ function createTrendBuckets(days: number, now = new Date()) {
   return buckets;
 }
 
+/**
+ * Fecha de referencia de una actividad: si se completó, si se programó o, en
+ * su defecto, cuando se registró.
+ */
+function activityDate(activity: {
+  completedAt: string | null;
+  scheduledAt: string | null;
+  createdAt: string;
+}) {
+  return activity.completedAt ?? activity.scheduledAt ?? activity.createdAt;
+}
+
 export default async function NbaAnalyticsPage({ searchParams }: { searchParams: SearchParams }) {
   const params = await searchParams;
   const requestedDays = Number(params.days);
   const days = [7, 30, 90].includes(requestedDays) ? requestedDays : 90;
-  const { supabase, workspaceId, role } = await getWorkspaceContext();
-  const db = supabase;
+
+  const context = await getNetworkContext();
+  const scope = toScope(context);
   const since = serverSinceIso(days);
 
-  const { data: rawEvents, error } = await db.from("nba_recommendation_events")
-    .select("id,kind,title_snapshot,score,status,recommended_at:created_at,acted_at,opportunity_id,task_id")
-    .eq("workspace_id", workspaceId)
-    .gte("created_at", since)
-    .order("created_at", { ascending: false })
-    .limit(5000);
+  let rawEvents: NbaEventView[] = [];
+  let error: string | null = null;
+  let activityError: string | null = null;
+  let leads: LeadView[] = [];
+  let activities: ActivityView[] = [];
 
-  const rows = (rawEvents ?? []) as EventRow[];
+  try {
+    const [eventList, leadList, activityList] = await Promise.all([
+      listNbaEvents(scope, { limit: 5000 }),
+      listLeads(scope),
+      listActivities(scope, { limit: 5000 }),
+    ]);
+
+    rawEvents = eventList;
+    leads = leadList;
+    activities = activityList;
+  } catch (caught) {
+    error = caught instanceof Error ? caught.message : "error desconocido";
+  }
+
+  // El repositorio devuelve los eventos mas recientes: el periodo se aplica
+  // sobre la marca de creacion de cada recomendacion.
+  const rows = rawEvents.filter(
+    (event) => new Date(event.createdAt).getTime() >= new Date(since).getTime()
+  );
+
   const total = rows.length;
   const executed = rows.filter((event) => event.status === "executed").length;
   const dismissed = rows.filter((event) => event.status === "dismissed").length;
   const pending = rows.filter((event) => event.status === "recommended").length;
   const executionRate = total ? Math.round((executed / total) * 100) : null;
 
-  const opportunityEvents = rows.filter((event) => event.kind === "opportunity" && event.opportunity_id);
-  const trackedOpportunityIds = [...new Set(opportunityEvents.map((event) => event.opportunity_id as string))];
-
-  let activities: Array<{ opportunity_id: string | null; occurred_at: string; type: string; subject: string }> = [];
-  let activityError: string | null = null;
-  if (trackedOpportunityIds.length) {
-    const result = await db.from("activities")
-      .select("opportunity_id,occurred_at,type,subject")
-      .eq("workspace_id", workspaceId)
-      .in("opportunity_id", trackedOpportunityIds)
-      .gte("occurred_at", since)
-      .order("occurred_at", { ascending: true })
-      .limit(5000);
-    activities = result.data ?? [];
-    activityError = result.error?.message ?? null;
-  }
-
-  const stageChangeActivities = activities.filter((activity) =>
-    activity.type === "status_change" || activity.subject?.startsWith("Etapa comercial:")
-  );
-
-  // La ejecución se mide por evento; el avance comercial, por oportunidad única.
-  const executedEvents = rows.filter((event) => event.status === "executed" && event.acted_at);
+  // La ejecucion se mide por evento; el avance comercial, por lead unico.
+  const executedEvents = rows.filter((event) => event.status === "executed" && event.actedAt);
   const executionDurationsMs = executedEvents
-    .map((event) => new Date(event.acted_at!).getTime() - new Date(event.recommended_at).getTime())
+    .map((event) => new Date(event.actedAt!).getTime() - new Date(event.createdAt).getTime())
     .filter((duration) => Number.isFinite(duration) && duration >= 0);
   const averageExecutionMs = executionDurationsMs.length
     ? executionDurationsMs.reduce((sum, duration) => sum + duration, 0) / executionDurationsMs.length
     : null;
 
-  const executedOpportunityEvents = executedEvents.filter(
-    (event) => event.kind === "opportunity" && event.opportunity_id
+  const executedLeadEvents = executedEvents.filter(
+    (event) => event.kind === "lead" && event.targetId
   );
-  const executedOpportunityIds = [...new Set(
-    executedOpportunityEvents.map((event) => event.opportunity_id as string)
+  const executedLeadIds = [...new Set(
+    executedLeadEvents.map((event) => event.targetId as string)
   )];
 
+  // Los cambios de etapa se detectan en el historial de actividades y en el
+  // historico de etapas del lead, que es append-only.
+  const stageChangeActivities = activities.filter(
+    (activity) =>
+      activity.type === "status_change" || activity.subject?.startsWith("Etapa comercial:")
+  );
+
   const advancedAfterExecutionIds = new Set<string>();
-  for (const event of executedOpportunityEvents) {
-    const advancedAfterExecution = stageChangeActivities.some((activity) =>
-      activity.opportunity_id === event.opportunity_id &&
-      new Date(activity.occurred_at).getTime() > new Date(event.acted_at!).getTime()
+  for (const event of executedLeadEvents) {
+    const leadId = event.targetId as string;
+    const actedAt = new Date(event.actedAt!).getTime();
+
+    const advancedByActivity = stageChangeActivities.some(
+      (activity) =>
+        activity.leadId === leadId &&
+        new Date(activityDate(activity)).getTime() > actedAt
     );
-    if (advancedAfterExecution && event.opportunity_id) {
-      advancedAfterExecutionIds.add(event.opportunity_id);
+
+    let advancedByHistory = false;
+    if (!advancedByActivity) {
+      try {
+        const history = await listLeadStageHistory(scope, leadId);
+        advancedByHistory = history.some(
+          (entry) => new Date(entry.changedAt).getTime() > actedAt
+        );
+      } catch (caught) {
+        activityError = caught instanceof Error ? caught.message : activityError;
+      }
+    }
+
+    if (advancedByActivity || advancedByHistory) {
+      advancedAfterExecutionIds.add(leadId);
     }
   }
 
-  let wonAfterExecutionTracked = 0;
-  let wonQueryError = false;
-  if (executedOpportunityIds.length) {
-    const { data: wonRows, error: wonError } = await db.from("opportunities")
-      .select("id")
-      .eq("workspace_id", workspaceId)
-      .eq("stage", "won")
-      .in("id", executedOpportunityIds);
-    wonQueryError = !!wonError;
-    if (!wonError) wonAfterExecutionTracked = wonRows?.length ?? 0;
-  }
+  // Los leads ganados se calculan con el estado actual de la cartera.
+  const wonLeadIds = new Set(
+    leads.filter((lead) => lead.isWon).map((lead) => lead.id)
+  );
+  const wonAfterExecutionTracked = executedLeadIds.filter((leadId) =>
+    wonLeadIds.has(leadId)
+  ).length;
 
   const formatDuration = (milliseconds: number | null) => {
     if (milliseconds === null) return "Sin datos";
@@ -155,11 +183,11 @@ export default async function NbaAnalyticsPage({ searchParams }: { searchParams:
     return `${Math.round(hours / 24 * 10) / 10} días`;
   };
 
-  // Precrear todos los intervalos evita ocultar semanas/días sin actividad.
+  // Precrear todos los intervalos evita ocultar semanas/dias sin actividad.
   // Las claves y el formateo usan UTC para no desplazar fechas por la zona horaria del servidor.
   const buckets = createTrendBuckets(days);
   for (const event of rows) {
-    const key = bucketStart(event.recommended_at, days);
+    const key = bucketStart(event.createdAt, days);
     const current = buckets.get(key);
     if (!current) continue;
     current.total += 1;
@@ -220,7 +248,9 @@ export default async function NbaAnalyticsPage({ searchParams }: { searchParams:
         </header>
 
         <div className="mt-6">
-          <AppNavigation role={role} />
+          <AppNavigation
+            role={context.role}
+          />
         </div>
 
         <nav
@@ -286,14 +316,14 @@ export default async function NbaAnalyticsPage({ searchParams }: { searchParams:
                 detail={`${executionDurationsMs.length} recomendaciones ejecutadas con tiempo válido`}
               />
               <Metric
-                label="Oportunidades que avanzaron tras ejecución"
+                label="Leads que avanzaron tras ejecución"
                 value={String(advancedAfterExecutionIds.size)}
-                detail={`${advancedAfterExecutionIds.size} oportunidades únicas con cambio de etapa posterior a la ejecución`}
+                detail={`${advancedAfterExecutionIds.size} leads únicos con cambio de etapa posterior a la ejecución`}
               />
               <Metric
-                label="Oportunidades ejecutadas actualmente ganadas"
-                value={wonQueryError ? "No disponible" : String(wonAfterExecutionTracked)}
-                detail={`${executedOpportunityIds.length} oportunidades únicas vinculadas a recomendaciones ejecutadas`}
+                label="Leads ejecutados actualmente ganados"
+                value={String(wonAfterExecutionTracked)}
+                detail={`${executedLeadIds.length} leads únicos vinculados a recomendaciones ejecutadas`}
               />
             </section>
 
@@ -387,13 +417,13 @@ export default async function NbaAnalyticsPage({ searchParams }: { searchParams:
                 <p className="nexo-muted mt-2 text-sm leading-6">
                   {activityError
                     ? "No se pudo consultar el historial de cambios de etapa. El indicador de avance posterior a la ejecución puede estar incompleto."
-                    : "El avance cuenta oportunidades únicas con un cambio de etapa registrado después de ejecutar una recomendación. Es una asociación temporal, no una prueba de causalidad."}
+                    : "El avance cuenta leads únicos con un cambio de etapa registrado después de ejecutar una recomendación. Es una asociación temporal, no una prueba de causalidad."}
                 </p>
                 <p className="nexo-muted mt-3 text-sm leading-6">
                   El tiempo medio se calcula desde el registro hasta la ejecución
-                  y excluye duraciones inválidas. Las oportunidades ganadas
-                  reflejan su estado actual y están vinculadas a recomendaciones
-                  ejecutadas; no demuestran que NBA haya causado el cierre.
+                  y excluye duraciones inválidas. Los leads ganados reflejan su
+                  estado actual y están vinculados a recomendaciones ejecutadas;
+                  no demuestran que NBA haya causado el cierre.
                 </p>
                 {executedEvents.length > 0 &&
                   executionDurationsMs.length < executedEvents.length && (
@@ -405,12 +435,6 @@ export default async function NbaAnalyticsPage({ searchParams }: { searchParams:
                       incluyen en el tiempo medio.
                     </p>
                   )}
-                {wonQueryError && (
-                  <p className="mt-3 text-xs" style={{ color: "var(--warning)" }}>
-                    No se pudo consultar el estado actual de las oportunidades
-                    ganadas.
-                  </p>
-                )}
                 {total > 0 && total < 30 && (
                   <p className="mt-3 text-sm" style={{ color: "var(--warning)" }}>
                     Muestra todavía pequeña ({total} recomendaciones). Interpreta
@@ -443,11 +467,11 @@ export default async function NbaAnalyticsPage({ searchParams }: { searchParams:
                         }}
                       >
                         <div>
-                          <p className="font-medium">{event.title_snapshot}</p>
+                          <p className="font-medium">{event.titleSnapshot}</p>
                           <p className="nexo-muted mt-1 text-xs">
-                            {event.kind === "opportunity" ? "Oportunidad" : "Tarea"} ·
+                            {event.kind === "lead" ? "Lead" : "Tarea"} ·
                             Prioridad registrada {event.score}/100 ·{" "}
-                            <LocalDateTime value={event.recommended_at} />
+                            <LocalDateTime value={event.createdAt} />
                           </p>
                         </div>
                         <div className="text-right">
@@ -468,9 +492,9 @@ export default async function NbaAnalyticsPage({ searchParams }: { searchParams:
                                 ? "Descartada"
                                 : "Pendiente"}
                           </p>
-                          {event.acted_at && (
+                          {event.actedAt && (
                             <p className="nexo-muted mt-1 text-xs">
-                              <LocalDateTime value={event.acted_at} />
+                              <LocalDateTime value={event.actedAt} />
                             </p>
                           )}
                         </div>

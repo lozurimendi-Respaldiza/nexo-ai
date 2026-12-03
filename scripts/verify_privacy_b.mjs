@@ -26,9 +26,14 @@ import path from 'node:path';
 
 const REF = 'ilnmpnmynuffbakviaia';
 const PASSWORD = 'NexusTest!2026';
-const OWNER_EMAIL = 'owner@nexus-test.local';
-const PARTNER_A_EMAIL = 'socio-a@nexus-test.local';
-const PARTNER_B_EMAIL = 'socio-b@nexus-test.local';
+// Cuentas propias de esta verificacion. No se comparten con la verificacion
+// de la capa de datos: cada escenario necesita sus nodos de socio y sus
+// carteras, y compartir los correos haria que una verificacion borrase el
+// escenario de la otra.
+const OWNER_EMAIL = 'priv-owner@nexus-test.local';
+const PARTNER_A_EMAIL = 'priv-socio-a@nexus-test.local';
+const PARTNER_B_EMAIL = 'priv-socio-b@nexus-test.local';
+const TEST_EMAILS = [OWNER_EMAIL, PARTNER_A_EMAIL, PARTNER_B_EMAIL];
 
 // --- credenciales (se leen del entorno local; nunca se imprimen) -----------
 const env = {};
@@ -81,7 +86,38 @@ async function sql(query) {
   }
 }
 
-async function adminCreateUser(email) {
+/**
+ * Devuelve el id de una cuenta de prueba, creandola si no existe.
+ *
+ * Supabase no borra fisicamente las cuentas de `auth.users` (la API de
+ * administracion las marca como eliminadas), asi que volver a darlas de alta
+ * falla con `email_exists`. Por eso aqui NO se borra nada: si la cuenta ya
+ * existe se reutiliza y se le restablece la contraseña y la confirmacion de
+ * correo. Asi la verificacion es idempotente y se puede repetir.
+ */
+async function ensureUser(email) {
+  const existing = await sql(
+    `select id from auth.users where email = '${email}' and deleted_at is null limit 1`,
+  );
+  if (existing?.[0]?.id) {
+    // La API de administracion de Supabase actualiza la cuenta con PUT
+    // (PATCH devuelve 405 en este endpoint).
+    const patch = await fetch(`${URL_B}/auth/v1/admin/users/${existing[0].id}`, {
+      method: 'PUT',
+      headers: {
+        apikey: SECRET,
+        Authorization: `Bearer ${SECRET}`,
+        'Content-Type': 'application/json',
+        'User-Agent': 'node',
+      },
+      body: JSON.stringify({ password: PASSWORD, email_confirm: true }),
+    });
+    if (!patch.ok) {
+      throw new Error(`actualizacion de ${mask(email)}: ${patch.status}`);
+    }
+    return existing[0].id;
+  }
+
   const res = await fetch(`${URL_B}/auth/v1/admin/users`, {
     method: 'POST',
     headers: {
@@ -93,7 +129,9 @@ async function adminCreateUser(email) {
     body: JSON.stringify({ email, password: PASSWORD, email_confirm: true }),
   });
   const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(`alta de ${mask(email)}: ${res.status} ${JSON.stringify(body).slice(0, 200)}`);
+  if (!res.ok || !body?.id) {
+    throw new Error(`alta de ${mask(email)}: ${res.status} ${JSON.stringify(body).slice(0, 200)}`);
+  }
   return body.id;
 }
 
@@ -148,22 +186,26 @@ async function rest(token, table, options = {}) {
 // ===========================================================================
 // 0. Limpieza del escenario anterior
 // ===========================================================================
+const emailList = TEST_EMAILS.map((email) => `'${email}'`).join(', ');
 await sql(`
-  delete from public.activities where owner_id in (select id from auth.users where email like '%@nexus-test.local');
-  delete from public.calendar_events where owner_id in (select id from auth.users where email like '%@nexus-test.local');
-  delete from public.leads where owner_id in (select id from auth.users where email like '%@nexus-test.local');
-  delete from public.contacts where owner_id in (select id from auth.users where email like '%@nexus-test.local');
-  delete from public.network_metrics where owner_id in (select id from auth.users where email like '%@nexus-test.local');
-  delete from public.suppression_records where owner_id in (select id from auth.users where email like '%@nexus-test.local');
-  delete from public.partners where partner_code like 'TEST-%';
+  delete from public.activities where owner_id in (select id from auth.users where email in (${emailList}));
+  delete from public.calendar_events where owner_id in (select id from auth.users where email in (${emailList}));
+  delete from public.nba_recommendation_events where owner_id in (select id from auth.users where email in (${emailList}));
+  delete from public.tasks where owner_id in (select id from auth.users where email in (${emailList}));
+  delete from public.leads where owner_id in (select id from auth.users where email in (${emailList}));
+  delete from public.contacts where owner_id in (select id from auth.users where email in (${emailList}));
+  delete from public.network_metrics where owner_id in (select id from auth.users where email in (${emailList}));
+  delete from public.suppression_records where owner_id in (select id from auth.users where email in (${emailList}));
+  -- Los nodos de prueba se desvinculan antes de borrarse: el patrocinio es
+  -- una FK autorreferente y el orden de borrado importa.
+  update public.partners set sponsor_id = null
+    where partner_code like 'TEST-%'
+       or sponsor_id in (select id from public.partners where partner_code like 'TEST-%');
+  delete from public.partners
+    where partner_code like 'TEST-%'
+       or owner_id in (select id from auth.users where email in (${emailList}));
 `);
-const oldUsers = await sql(
-  `select id, email from auth.users where email like '%@nexus-test.local'`,
-);
-for (const user of oldUsers) {
-  await adminDeleteUser(user.id);
-}
-await sql(`delete from private.account_registry where email like '%@nexus-test.local'`);
+await sql(`delete from private.account_registry where email in (${emailList})`);
 
 // ===========================================================================
 // 1. Usuarios reales
@@ -177,9 +219,9 @@ await sql(`
   on conflict (email) do nothing;
 `);
 
-const ownerId = await adminCreateUser(OWNER_EMAIL);
-const partnerAId = await adminCreateUser(PARTNER_A_EMAIL);
-const partnerBId = await adminCreateUser(PARTNER_B_EMAIL);
+const ownerId = await ensureUser(OWNER_EMAIL);
+const partnerAId = await ensureUser(PARTNER_A_EMAIL);
+const partnerBId = await ensureUser(PARTNER_B_EMAIL);
 
 // El nodo raiz lo crea la siembra para el titular ya registrado; nos aseguramos
 // de que existe para el usuario de prueba.
@@ -504,13 +546,39 @@ if (history.length > 0) {
 // ===========================================================================
 // 10. El alta de cuentas exige lista blanca
 // ===========================================================================
+// El correo es unico en cada ejecucion: si se reutilizara, el rechazo podria
+// deberse a que la cuenta ya existia y no a la lista blanca.
+const intruderEmail = `intruso-${Date.now()}@nexus-test.local`;
+let intruderRejected = false;
+let intruderDetail = '';
 try {
-  const intruder = await adminCreateUser('intruso@nexus-test.local');
-  await adminDeleteUser(intruder);
-  check('el alta de una cuenta no autorizada se rechaza', false, 'se permitio el alta');
-} catch {
-  check('el alta de una cuenta no autorizada se rechaza', true);
+  const res = await fetch(`${URL_B}/auth/v1/admin/users`, {
+    method: 'POST',
+    headers: {
+      apikey: SECRET,
+      Authorization: `Bearer ${SECRET}`,
+      'Content-Type': 'application/json',
+      'User-Agent': 'node',
+    },
+    body: JSON.stringify({ email: intruderEmail, password: PASSWORD, email_confirm: true }),
+  });
+  const body = await res.json().catch(() => ({}));
+  if (res.ok && body?.id) {
+    // Si el alta llegara a pasar, el usuario se elimina para no dejar una
+    // cuenta sin autorizar viva en el proyecto.
+    await adminDeleteUser(body.id);
+    await sql(`delete from auth.users where id = '${body.id}'`);
+    intruderRejected = false;
+    intruderDetail = 'se permitio el alta';
+  } else {
+    intruderRejected = true;
+    intruderDetail = `HTTP ${res.status}`;
+  }
+} catch (error) {
+  intruderRejected = true;
+  intruderDetail = String(error.message).slice(0, 120);
 }
+check('el alta de una cuenta no autorizada se rechaza', intruderRejected, intruderDetail);
 
 // ===========================================================================
 // Resumen

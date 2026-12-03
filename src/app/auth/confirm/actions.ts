@@ -1,24 +1,21 @@
-
 "use server";
 
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
-import { acceptWorkspaceInvitation } from "@/lib/supabase/accept-workspace-invitation";
 
+/**
+ * Confirmacion del enlace de alta de un socio.
+ *
+ * El enlace de invitacion verifica el acceso de la persona a la red. El vinculo
+ * entre su cuenta y su nodo de socio lo hace la base de datos en el momento de
+ * crearse la cuenta, de modo que aqui solo hay que verificar el token.
+ */
 export async function confirmInvitationAction(formData: FormData) {
   const tokenHash = String(formData.get("token_hash") ?? "").trim();
   const type = String(formData.get("type") ?? "");
-  const invitationId = String(formData.get("invitation_id") ?? "").trim();
 
-  const validInvitationId =
-    /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
-      invitationId
-    );
-
-  if (!tokenHash || type !== "invite" || !validInvitationId) {
-    redirect(
-      "/login?error=El%20enlace%20de%20invitaci%C3%B3n%20no%20es%20v%C3%A1lido"
-    );
+  if (!tokenHash || type !== "invite") {
+    redirect("/login?error=El%20enlace%20de%20invitaci%C3%B3n%20no%20es%20v%C3%A1lido");
   }
 
   const supabase = await createClient();
@@ -31,8 +28,8 @@ export async function confirmInvitationAction(formData: FormData) {
   if (verifyError) {
     redirect(
       `/login?error=${encodeURIComponent(
-        "El enlace ha caducado o ya se ha utilizado. Solicita una nueva invitación."
-      )}`
+        "El enlace ha caducado o ya se ha utilizado. Solicita un nuevo enlace de alta.",
+      )}`,
     );
   }
 
@@ -46,17 +43,21 @@ export async function confirmInvitationAction(formData: FormData) {
     redirect("/login?error=No%20se%20pudo%20verificar%20la%20cuenta");
   }
 
-  try {
-    await acceptWorkspaceInvitation(invitationId);
-  } catch (error) {
-    await supabase.auth.signOut();
+  // Si la cuenta venia de un alta propia y no tiene nodo de socio, se prepara
+  // su red; si venia de una invitacion, el nodo ya esta enlazado.
+  const { data: partner } = await supabase
+    .from("partners")
+    .select("id")
+    .eq("auth_user_id", user.id)
+    .is("deleted_at", null)
+    .limit(1)
+    .maybeSingle();
 
-    const message =
-      error instanceof Error
-        ? error.message
-        : "No se pudo aceptar la invitación.";
-
-    redirect(`/login?error=${encodeURIComponent(message)}`);
+  if (!partner) {
+    await supabase.rpc("ensure_network_bootstrap", {
+      p_display_name:
+        user.user_metadata?.full_name ?? user.email?.split("@")[0] ?? "Mi red",
+    });
   }
 
   redirect("/auth/set-password");

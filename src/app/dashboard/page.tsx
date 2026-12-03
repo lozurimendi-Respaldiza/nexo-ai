@@ -1,27 +1,29 @@
-
 import { AppNavigation } from "@/components/app-navigation";
 import Link from "next/link";
-import { getWorkspaceContext } from "@/lib/workspace-context";
+import { getNetworkContext, toScope } from "@/lib/network/context";
+import {
+  countContacts,
+  countLeads,
+  countOpenTasks,
+} from "@/lib/network/repository";
 import { signOutAction } from "@/app/login/actions";
 
+export const dynamic = "force-dynamic";
+
 export default async function DashboardPage() {
-  const { supabase, user, workspaceId, role } = await getWorkspaceContext();
+  const context = await getNetworkContext();
+  const scope = toScope(context);
 
-  const { data: workspace } = await supabase
-    .from("workspaces")
-    .select("name")
-    .eq("id", workspaceId)
-    .single();
-
-  const [
-    { count: contactsCount },
-    { count: opportunitiesCount },
-    { count: tasksCount },
-  ] = await Promise.all([
-    supabase.from("contacts").select("*", { count: "exact", head: true }).eq("workspace_id", workspaceId),
-    supabase.from("opportunities").select("*", { count: "exact", head: true }).eq("workspace_id", workspaceId),
-    supabase.from("tasks").select("*", { count: "exact", head: true }).eq("workspace_id", workspaceId),
+  const [contactsCount, leadsCount, tasksCount] = await Promise.all([
+    countContacts(scope),
+    countLeads(scope),
+    countOpenTasks(scope),
   ]);
+
+  const roleLabel =
+    context.role === "owner" ? "Titular de la red" : "Socio";
+
+  const navRole = context.role;
 
   const cards = [
     {
@@ -55,22 +57,26 @@ export default async function DashboardPage() {
       description: "Consulta llamadas, emails, reuniones, notas y cambios de etapa, incluidos los registros históricos.",
       action: "Abrir historial",
     },
-    ...(role !== "member"
-      ? [{
-          href: "/settings/members",
-          title: "Gestión de equipo",
-          description: "Invita usuarios, administra roles y controla el acceso al espacio de trabajo.",
-          action: "Gestionar miembros",
-        }]
+    ...(context.canManageNetwork
+      ? [
+          {
+            href: "/settings/members",
+            title: "Gestión de socios",
+            description: "Administra los socios de la red, sus roles y el acceso a sus carteras.",
+            action: "Gestionar socios",
+          },
+        ]
       : []),
-    ...(role === "owner"
-      ? [{
-          href: "/settings/reset",
-          title: "Restablecer espacio de trabajo",
-          description: "Elimina los datos comerciales del espacio y permite empezar de cero. Conserva usuarios, roles y espacio de trabajo.",
-          action: "Configurar restablecimiento",
-          danger: true,
-        }]
+    ...(context.role === "owner"
+      ? [
+          {
+            href: "/settings/reset",
+            title: "Restablecer cartera",
+            description: "Elimina los datos comerciales de tu cartera y permite empezar de cero.",
+            action: "Configurar restablecimiento",
+            danger: true,
+          },
+        ]
       : []),
   ];
 
@@ -92,14 +98,24 @@ export default async function DashboardPage() {
             >
               NEXO AI
             </Link>
-            <h1 className="mt-2 text-2xl font-semibold">
-              {workspace?.name ?? "Mi espacio de trabajo"}
-            </h1>
-            <p className="mt-1 text-sm" style={{ color: "var(--muted)" }}>
-              {user.email}
+
+            <p
+              className="mt-3 text-xs font-semibold tracking-[0.2em]"
+              style={{ color: "var(--accent)" }}
+            >
+              CARTERA / RED
             </p>
+
+            <h1 className="mt-2 text-2xl font-semibold">
+              {context.partnerName}
+            </h1>
+
+            <p className="mt-1 text-sm" style={{ color: "var(--muted)" }}>
+              {context.user.email}
+            </p>
+
             <p className="mt-1 text-xs" style={{ color: "var(--muted)" }}>
-              Rol: {role === "owner" ? "Propietario" : role === "admin" ? "Administrador" : "Miembro"}
+              Rol: {roleLabel}
             </p>
           </div>
 
@@ -126,19 +142,19 @@ export default async function DashboardPage() {
           </div>
         </header>
 
-        <AppNavigation role={role} />
+        <AppNavigation role={navRole} />
 
         <section className="mt-8">
           <h2 className="text-lg font-semibold">Resumen</h2>
           <p className="mt-1 text-sm" style={{ color: "var(--muted)" }}>
-            Actividad de tu espacio de trabajo.
+            Actividad de tu cartera en la red.
           </p>
 
           <div className="mt-6 grid gap-4 sm:grid-cols-3">
             {[
-              ["Contactos", contactsCount ?? 0],
-              ["Oportunidades", opportunitiesCount ?? 0],
-              ["Tareas", tasksCount ?? 0],
+              ["Contactos", contactsCount],
+              ["Oportunidades", leadsCount],
+              ["Tareas", tasksCount],
             ].map(([label, value]) => (
               <article
                 key={label}

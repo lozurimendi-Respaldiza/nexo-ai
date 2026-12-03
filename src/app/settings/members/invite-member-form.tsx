@@ -1,13 +1,12 @@
-
 "use client";
 
 import { useActionState, useState } from "react";
-import { inviteMemberAction, type InviteActionState } from "@/app/settings/members/actions";
+import { invitePartnerAction, type InviteActionState } from "@/app/settings/members/actions";
 
 const initialState: InviteActionState = { status: "idle" };
 
-export function InviteMemberForm({ canInviteAdmin }: { canInviteAdmin: boolean }) {
-  const [state, formAction, pending] = useActionState(inviteMemberAction, initialState);
+export function InvitePartnerForm() {
+  const [state, formAction, pending] = useActionState(invitePartnerAction, initialState);
   const [copied, setCopied] = useState(false);
 
   async function copyInviteLink() {
@@ -22,7 +21,20 @@ export function InviteMemberForm({ canInviteAdmin }: { canInviteAdmin: boolean }
 
   return (
     <div>
-      <form action={formAction} className="mt-5 grid gap-3 sm:grid-cols-[1fr_180px_auto]">
+      <form action={formAction} className="mt-5 grid gap-3 sm:grid-cols-[1fr_1fr_auto]">
+        <label className="block">
+          <span className="nexo-muted mb-1 block text-xs">Nombre del socio</span>
+          <input
+            name="display_name"
+            type="text"
+            required
+            minLength={2}
+            maxLength={160}
+            placeholder="Nombre comercial"
+            className="nexo-field w-full rounded-lg px-3 py-2 text-sm outline-none"
+          />
+        </label>
+
         <label className="block">
           <span className="nexo-muted mb-1 block text-xs">Correo electrónico</span>
           <input
@@ -35,18 +47,6 @@ export function InviteMemberForm({ canInviteAdmin }: { canInviteAdmin: boolean }
           />
         </label>
 
-        <label className="block">
-          <span className="nexo-muted mb-1 block text-xs">Rol inicial</span>
-          <select
-            name="role"
-            defaultValue="member"
-            className="nexo-field w-full rounded-lg px-3 py-2 text-sm outline-none"
-          >
-            <option value="member">Miembro</option>
-            {canInviteAdmin && <option value="admin">Administrador</option>}
-          </select>
-        </label>
-
         <div className="flex items-end">
           <button
             type="submit"
@@ -57,7 +57,7 @@ export function InviteMemberForm({ canInviteAdmin }: { canInviteAdmin: boolean }
               color: "var(--accent-foreground, var(--ink))",
             }}
           >
-            {pending ? "Generando…" : "Generar enlace"}
+            {pending ? "Dando de alta…" : "Dar de alta"}
           </button>
         </div>
       </form>
@@ -82,7 +82,7 @@ export function InviteMemberForm({ canInviteAdmin }: { canInviteAdmin: boolean }
             className="nexo-muted block text-xs"
             htmlFor="generated-invite-link"
           >
-            Enlace privado de invitación
+            Enlace privado de registro
           </label>
 
           <div className="mt-2 flex flex-col gap-2 sm:flex-row">
@@ -108,8 +108,8 @@ export function InviteMemberForm({ canInviteAdmin }: { canInviteAdmin: boolean }
           </div>
 
           <p className="nexo-muted mt-2 text-xs">
-            Compártelo únicamente con el correo indicado. El enlace es de un
-            solo uso y caduca en una hora.
+            Compártelo únicamente con la persona indicada. El enlace es de un
+            solo uso y sirve para que establezca su contraseña.
           </p>
         </div>
       )}

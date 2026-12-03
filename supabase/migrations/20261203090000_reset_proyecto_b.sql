@@ -40,6 +40,8 @@ drop trigger if exists guard_account_signup on auth.users;
 -- poder ejecutarse sobre cualquier estado previo (esquema heredado, esquema
 -- v2 ya aplicado o aplicacion parcial) y dejar siempre la misma base.
 -- ---------------------------------------------------------------------------
+drop table if exists public.nba_recommendation_events cascade;
+drop table if exists public.tasks cascade;
 drop table if exists public.calendar_events cascade;
 drop table if exists public.activities cascade;
 drop table if exists public.opportunities cascade;
@@ -67,6 +69,9 @@ drop function if exists private.owned_partner_ids(uuid) cascade;
 drop function if exists private.deny_mutation() cascade;
 drop function if exists private.log_lead_stage_change() cascade;
 drop function if exists private.check_record_scope() cascade;
+drop function if exists public.invite_partner(text, text, uuid, uuid) cascade;
+drop function if exists public.transition_nba_recommendation_event(uuid, text) cascade;
+drop function if exists public.reset_own_portfolio() cascade;
 
 drop type if exists public.service_vertical cascade;
 drop type if exists public.contact_status cascade;
@@ -74,6 +79,10 @@ drop type if exists public.partner_status cascade;
 drop type if exists public.activity_type cascade;
 drop type if exists public.metric_source cascade;
 drop type if exists public.suppression_reason cascade;
+drop type if exists public.task_status cascade;
+drop type if exists public.task_priority cascade;
+drop type if exists public.nba_kind cascade;
+drop type if exists public.nba_status cascade;
 
 -- ---------------------------------------------------------------------------
 -- 4. Registro de cuentas con lista blanca

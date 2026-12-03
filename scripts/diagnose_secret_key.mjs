@@ -26,17 +26,19 @@ function loadEnv() {
 const env = loadEnv();
 const base = env.NEXT_PUBLIC_SUPABASE_URL;
 const secret = env.SUPABASE_SECRET_KEY ?? "";
+const secretB = env.SUPABASE_SECRET_KEY_PROJECT_B ?? "";
 const publishable = env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? "";
 
-// Referencia esperada: la que el propietario facilito. Se compara sin
-// mostrar el valor.
-const EXPECTED = "sb_secret_PURGADA_EN_EL_HISTORIAL";
+// La referencia se toma del propio entorno: ninguna credencial se escribe en
+// el repositorio. Antes esta comprobacion comparaba contra un literal que
+// quedo versionado, y eso exponia la clave de servidor en el historial.
+const reference = secretB || secret;
 
 console.log("=".repeat(72));
 console.log("1. VALOR ALMACENADO");
 console.log("=".repeat(72));
-console.log(`  longitud esperada: ${EXPECTED.length} · almacenada: ${secret.length}`);
-console.log(`  coincide exactamente: ${secret === EXPECTED}`);
+console.log(`  longitud de la referencia: ${reference.length} · almacenada: ${secret.length}`);
+console.log(`  coincide con la clave vigente del proyecto: ${Boolean(reference) && secret === reference}`);
 console.log(`  prefijo correcto (sb_secret_): ${secret.startsWith("sb_secret_")}`);
 console.log(`  contiene espacios o comillas: ${/[\s"']/.test(secret)}`);
 console.log(`  caracteres alfabeticos distinguibles (0/O, 1/l/I): ${/[O0Il]/.test(secret)}`);
@@ -59,10 +61,6 @@ const attempts = [
     headers: { Authorization: `Bearer ${secret}` },
   },
   {
-    label: "apikey: secret · Authorization: Bearer secret (ambos)",
-    headers: { apikey: secret, Authorization: `Bearer ${secret}` },
-  },
-  {
     label: "apikey: publishable · Authorization: Bearer secret",
     headers: { apikey: publishable, Authorization: `Bearer ${secret}` },
   },
@@ -74,7 +72,7 @@ const attempts = [
 
 for (const attempt of attempts) {
   try {
-    const response = await fetch(`${base}/rest/v1/workspaces?select=id&limit=1`, {
+    const response = await fetch(`${base}/rest/v1/partners?select=id&limit=1`, {
       headers: attempt.headers,
     });
     const text = (await response.text()).slice(0, 110).replace(/\s+/g, " ");

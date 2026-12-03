@@ -1,0 +1,1295 @@
+/**
+ * NEXUS NETWORK CRM · Repositorio de datos del modelo de red
+ *
+ * Unico punto de acceso a los datos de negocio. Ninguna pagina consulta
+ * tablas directamente: todas pasan por aqui, de modo que el ambito de cartera
+ * se aplica siempre y en el mismo sitio.
+ *
+ * Regla que se respeta en todas las funciones: los registros se leen y se
+ * escriben SIEMPRE con `partner_id` propio. La RLS del servidor ya impide
+ * leer la cartera de otro socio, pero el repositorio no deja ni el hueco de
+ * intentarlo: escribe en la cartera de quien esta operando.
+ *
+ * El repositorio no decide permisos de lectura mas alla de su ambito: la
+ * estructura de la red (socios, equipos, etapas) si es visible, y se lee con
+ * las funciones de agregacion con umbral k del nucleo.
+ */
+
+import type { NetworkScope } from "@/lib/network/context";
+import type { ServiceVertical, StageView } from "@/lib/network/verticals";
+
+// ---------------------------------------------------------------------------
+// Modelos de vista
+// ---------------------------------------------------------------------------
+
+export type ContactView = {
+  id: string;
+  fullName: string;
+  email: string | null;
+  phone: string | null;
+  company: string | null;
+  source: string | null;
+  status: string;
+  vertical: string;
+  purpose: string | null;
+  legalBasis: string | null;
+  consentAt: string | null;
+  objectionAt: string | null;
+  retentionUntil: string | null;
+  doNotContact: boolean;
+  notes: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type LeadView = {
+  id: string;
+  title: string;
+  contactId: string | null;
+  contactName: string | null;
+  value: number;
+  currency: string;
+  /** Puntuacion de cualificacion (0-100). */
+  score: number | null;
+  stageId: string;
+  stageName: string;
+  stagePosition: number;
+  isWon: boolean;
+  isLost: boolean;
+  vertical: string;
+  priority: number;
+  expectedCloseDate: string | null;
+  nextActionAt: string | null;
+  nextActionDescription: string | null;
+  notes: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type ActivityView = {
+  id: string;
+  type: string;
+  subject: string;
+  description: string | null;
+  contactId: string | null;
+  contactName: string | null;
+  leadId: string | null;
+  leadTitle: string | null;
+  scheduledAt: string | null;
+  completedAt: string | null;
+  createdAt: string;
+};
+
+export type CalendarEventView = {
+  id: string;
+  title: string;
+  description: string | null;
+  startsAt: string;
+  endsAt: string;
+  contactId: string | null;
+  contactName: string | null;
+  leadId: string | null;
+  leadTitle: string | null;
+};
+
+export type TaskView = {
+  id: string;
+  title: string;
+  description: string | null;
+  dueAt: string | null;
+  status: string;
+  priority: string;
+  contactId: string | null;
+  leadId: string | null;
+  completedAt: string | null;
+  createdAt: string;
+};
+
+export type NbaEventView = {
+  id: string;
+  kind: string;
+  targetId: string | null;
+  recommendationKey: string;
+  recommendationDate: string;
+  titleSnapshot: string;
+  score: number;
+  factors: unknown;
+  actionSnapshot: string;
+  messageSnapshot: string | null;
+  status: string;
+  actedAt: string | null;
+  createdAt: string;
+};
+
+export type PartnerView = {
+  id: string;
+  authUserId: string | null;
+  displayName: string;
+  sponsorId: string | null;
+  teamId: string | null;
+  teamName: string | null;
+  status: string;
+  joinedOn: string | null;
+  isOwn: boolean;
+  /** `true` si el nodo cuelga del usuario (socio patrocinado por el). */
+  isDescendant: boolean;
+};
+
+export type TeamView = {
+  id: string;
+  name: string;
+  description: string | null;
+};
+
+export type ContactInput = {
+  fullName: string;
+  email?: string | null;
+  phone?: string | null;
+  company?: string | null;
+  source?: string | null;
+  status?: string;
+  vertical?: string;
+  purpose?: string | null;
+  legalBasis?: string | null;
+  consentAt?: string | null;
+  objectionAt?: string | null;
+  retentionUntil?: string | null;
+  doNotContact?: boolean;
+  notes?: string | null;
+};
+
+export type LeadInput = {
+  title: string;
+  contactId?: string | null;
+  stageId: string;
+  vertical?: string;
+  score?: number | null;
+  estimatedValue?: number | null;
+  currency?: string;
+  priority?: number;
+  expectedCloseDate?: string | null;
+  nextActionAt?: string | null;
+  nextActionDescription?: string | null;
+  notes?: string | null;
+};
+
+// ---------------------------------------------------------------------------
+// Contactos
+// ---------------------------------------------------------------------------
+
+function toContactView(row: {
+  id: string;
+  full_name: string;
+  email: string | null;
+  phone: string | null;
+  company: string | null;
+  source: string | null;
+  status: string;
+  service_vertical: string;
+  purpose: string | null;
+  legal_basis: string | null;
+  consent_at: string | null;
+  objection_at: string | null;
+  retention_until: string | null;
+  do_not_contact: boolean;
+  notes: string | null;
+  created_at: string;
+  updated_at: string;
+}): ContactView {
+  return {
+    id: row.id,
+    fullName: row.full_name,
+    email: row.email,
+    phone: row.phone,
+    company: row.company,
+    source: row.source,
+    status: row.status,
+    vertical: row.service_vertical,
+    purpose: row.purpose,
+    legalBasis: row.legal_basis,
+    consentAt: row.consent_at,
+    objectionAt: row.objection_at,
+    retentionUntil: row.retention_until,
+    doNotContact: row.do_not_contact,
+    notes: row.notes,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+export async function listContacts(
+  scope: NetworkScope,
+  filters: { status?: string; vertical?: string; search?: string } = {},
+): Promise<ContactView[]> {
+  let query = scope.supabase
+    .from("contacts")
+    .select(
+      "id,full_name,email,phone,company,source,status,service_vertical,purpose,legal_basis,consent_at,objection_at,retention_until,do_not_contact,notes,created_at,updated_at",
+    )
+    .eq("partner_id", scope.partnerId)
+    .is("deleted_at", null)
+    .order("created_at", { ascending: false })
+    .limit(500);
+
+  if (filters.status) query = query.eq("status", filters.status);
+  if (filters.vertical) query = query.eq("service_vertical", filters.vertical);
+  if (filters.search) {
+    const term = `%${filters.search}%`;
+    query = query.or(`full_name.ilike.${term},company.ilike.${term},email.ilike.${term}`);
+  }
+
+  const { data, error } = await query;
+  if (error) throw new Error(`No se pudieron leer los contactos: ${error.message}`);
+  return (data ?? []).map(toContactView);
+}
+
+export async function getContact(
+  scope: NetworkScope,
+  contactId: string,
+): Promise<ContactView | null> {
+  const { data, error } = await scope.supabase
+    .from("contacts")
+    .select(
+      "id,full_name,email,phone,company,source,status,service_vertical,purpose,legal_basis,consent_at,objection_at,retention_until,do_not_contact,notes,created_at,updated_at",
+    )
+    .eq("id", contactId)
+    .eq("partner_id", scope.partnerId)
+    .is("deleted_at", null)
+    .maybeSingle();
+
+  if (error) throw new Error(`No se pudo leer el contacto: ${error.message}`);
+  return data ? toContactView(data) : null;
+}
+
+export async function createContact(
+  scope: NetworkScope,
+  input: ContactInput,
+): Promise<string> {
+  const { data, error } = await scope.supabase
+    .from("contacts")
+    .insert({
+      owner_id: scope.networkOwnerId,
+      partner_id: scope.partnerId,
+      full_name: input.fullName,
+      email: input.email ?? null,
+      phone: input.phone ?? null,
+      company: input.company ?? null,
+      source: input.source ?? null,
+      status: input.status ?? "lead",
+      service_vertical: input.vertical ?? "other",
+      purpose: input.purpose ?? null,
+      legal_basis: input.legalBasis ?? null,
+      consent_at: input.consentAt ?? null,
+    objection_at: input.objectionAt ?? null,
+    retention_until: input.retentionUntil ?? null,
+      do_not_contact: input.doNotContact ?? false,
+      notes: input.notes ?? null,
+    })
+    .select("id")
+    .single();
+
+  if (error || !data) {
+    throw new Error(`No se pudo guardar el contacto: ${error?.message ?? "error desconocido"}`);
+  }
+  return data.id;
+}
+
+export async function updateContact(
+  scope: NetworkScope,
+  contactId: string,
+  input: ContactInput,
+): Promise<boolean> {
+  const { data, error } = await scope.supabase
+    .from("contacts")
+    .update({
+      full_name: input.fullName,
+      email: input.email ?? null,
+      phone: input.phone ?? null,
+      company: input.company ?? null,
+      source: input.source ?? null,
+      status: input.status ?? "lead",
+      service_vertical: input.vertical ?? "other",
+      purpose: input.purpose ?? null,
+      legal_basis: input.legalBasis ?? null,
+      consent_at: input.consentAt ?? null,
+    objection_at: input.objectionAt ?? null,
+    retention_until: input.retentionUntil ?? null,
+      do_not_contact: input.doNotContact ?? false,
+      notes: input.notes ?? null,
+    })
+    .eq("id", contactId)
+    .eq("partner_id", scope.partnerId)
+    .is("deleted_at", null)
+    .select("id")
+    .maybeSingle();
+
+  if (error) throw new Error(`No se pudo actualizar el contacto: ${error.message}`);
+  return Boolean(data);
+}
+
+/**
+ * Borrado logico: el contacto deja de ser visible, pero el historico de
+ * actividades y los leads que lo referencian siguen siendo coherentes.
+ */
+export async function deleteContact(
+  scope: NetworkScope,
+  contactId: string,
+): Promise<boolean> {
+  const { data, error } = await scope.supabase
+    .from("contacts")
+    .update({
+      deleted_at: new Date().toISOString(),
+      deleted_by: scope.userId,
+      deletion_reason: "borrado desde la aplicacion",
+    })
+    .eq("id", contactId)
+    .eq("partner_id", scope.partnerId)
+    .is("deleted_at", null)
+    .select("id")
+    .maybeSingle();
+
+  if (error) throw new Error(`No se pudo eliminar el contacto: ${error.message}`);
+  return Boolean(data);
+}
+
+export async function countContacts(scope: NetworkScope): Promise<number> {
+  const { count, error } = await scope.supabase
+    .from("contacts")
+    .select("id", { count: "exact", head: true })
+    .eq("partner_id", scope.partnerId)
+    .is("deleted_at", null);
+
+  if (error) throw new Error(`No se pudo contar los contactos: ${error.message}`);
+  return count ?? 0;
+}
+
+// ---------------------------------------------------------------------------
+// Etapas del pipeline
+// ---------------------------------------------------------------------------
+
+export async function listStages(
+  scope: NetworkScope,
+  vertical?: string,
+): Promise<StageView[]> {
+  let query = scope.supabase
+    .from("pipeline_stages")
+    .select("id,name,position,is_won,is_lost,service_vertical")
+    .eq("owner_id", scope.networkOwnerId)
+    .eq("is_active", true)
+    .order("position", { ascending: true });
+
+  if (vertical) query = query.eq("service_vertical", vertical);
+
+  const { data, error } = await query;
+  if (error) throw new Error(`No se pudieron leer las etapas: ${error.message}`);
+
+  return (data ?? []).map((stage) => ({
+    id: stage.id,
+    name: stage.name,
+    position: stage.position,
+    isWon: stage.is_won,
+    isLost: stage.is_lost,
+    vertical: stage.service_vertical as ServiceVertical,
+  }));
+}
+
+// ---------------------------------------------------------------------------
+// Leads (oportunidades)
+// ---------------------------------------------------------------------------
+
+export async function listLeads(
+  scope: NetworkScope,
+  filters: { vertical?: string } = {},
+): Promise<LeadView[]> {
+  let query = scope.supabase
+    .from("leads")
+    .select(
+      "id,title,contact_id,stage_id,service_vertical,priority,qualification_score,estimated_value,currency,expected_close_date,next_action_at,next_action_description,notes,created_at,updated_at",
+    )
+    .eq("partner_id", scope.partnerId)
+    .is("deleted_at", null)
+    .order("updated_at", { ascending: false })
+    .limit(500);
+
+  if (filters.vertical) query = query.eq("service_vertical", filters.vertical);
+
+  const { data, error } = await query;
+  if (error) throw new Error(`No se pudieron leer los leads: ${error.message}`);
+
+  const leads = data ?? [];
+  if (leads.length === 0) return [];
+
+  const stages = await listStages(scope);
+  const stageById = new Map(stages.map((stage) => [stage.id, stage]));
+
+  const contactIds = [...new Set(leads.map((lead) => lead.contact_id).filter(Boolean))] as string[];
+  const contactMap = new Map<string, string>();
+  if (contactIds.length > 0) {
+    const { data: contacts } = await scope.supabase
+      .from("contacts")
+      .select("id,full_name,company")
+      .in("id", contactIds);
+    for (const contact of contacts ?? []) {
+      contactMap.set(contact.id, contact.full_name || contact.company || "Contacto");
+    }
+  }
+
+  return leads.map((lead) => {
+    const stage = stageById.get(lead.stage_id);
+    return {
+      id: lead.id,
+      title: lead.title,
+      contactId: lead.contact_id,
+      contactName: lead.contact_id ? contactMap.get(lead.contact_id) ?? null : null,
+      value: Number(lead.estimated_value ?? 0),
+      currency: lead.currency || "EUR",
+      score: lead.qualification_score === null ? null : Number(lead.qualification_score),
+      stageId: lead.stage_id,
+      stageName: stage?.name ?? "Sin etapa",
+      stagePosition: stage?.position ?? 0,
+      isWon: stage?.isWon ?? false,
+      isLost: stage?.isLost ?? false,
+      vertical: lead.service_vertical,
+      priority: lead.priority,
+      expectedCloseDate: lead.expected_close_date,
+      nextActionAt: lead.next_action_at,
+      nextActionDescription: lead.next_action_description,
+      notes: lead.notes,
+      createdAt: lead.created_at,
+      updatedAt: lead.updated_at,
+    };
+  });
+}
+
+export async function getLead(scope: NetworkScope, leadId: string): Promise<LeadView | null> {
+  const { data, error } = await scope.supabase
+    .from("leads")
+    .select(
+      "id,title,contact_id,stage_id,service_vertical,priority,qualification_score,estimated_value,currency,expected_close_date,next_action_at,next_action_description,notes,created_at,updated_at",
+    )
+    .eq("id", leadId)
+    .eq("partner_id", scope.partnerId)
+    .is("deleted_at", null)
+    .maybeSingle();
+
+  if (error) throw new Error(`No se pudo leer el lead: ${error.message}`);
+  if (!data) return null;
+
+  const leads = await listLeads(scope);
+  return leads.find((lead) => lead.id === leadId) ?? null;
+}
+
+export async function createLead(scope: NetworkScope, input: LeadInput): Promise<string> {
+  const { data, error } = await scope.supabase
+    .from("leads")
+    .insert({
+      owner_id: scope.networkOwnerId,
+      partner_id: scope.partnerId,
+      title: input.title,
+      contact_id: input.contactId ?? null,
+      stage_id: input.stageId,
+      service_vertical: input.vertical ?? "other",
+      qualification_score: input.score ?? null,
+      estimated_value: input.estimatedValue ?? null,
+      currency: input.currency ?? "EUR",
+      priority: input.priority ?? 3,
+      expected_close_date: input.expectedCloseDate ?? null,
+      next_action_at: input.nextActionAt ?? null,
+      next_action_description: input.nextActionDescription ?? null,
+      notes: input.notes ?? null,
+    })
+    .select("id")
+    .single();
+
+  if (error || !data) {
+    throw new Error(`No se pudo guardar el lead: ${error?.message ?? "error desconocido"}`);
+  }
+  return data.id;
+}
+
+export async function updateLead(
+  scope: NetworkScope,
+  leadId: string,
+  input: LeadInput,
+): Promise<boolean> {
+  const { data, error } = await scope.supabase
+    .from("leads")
+    .update({
+      title: input.title,
+      contact_id: input.contactId ?? null,
+      stage_id: input.stageId,
+      service_vertical: input.vertical ?? "other",
+      qualification_score: input.score ?? null,
+      estimated_value: input.estimatedValue ?? null,
+      priority: input.priority ?? 3,
+      expected_close_date: input.expectedCloseDate ?? null,
+      next_action_at: input.nextActionAt ?? null,
+      next_action_description: input.nextActionDescription ?? null,
+      notes: input.notes ?? null,
+    })
+    .eq("id", leadId)
+    .eq("partner_id", scope.partnerId)
+    .is("deleted_at", null)
+    .select("id")
+    .maybeSingle();
+
+  if (error) throw new Error(`No se pudo actualizar el lead: ${error.message}`);
+  return Boolean(data);
+}
+
+export async function deleteLead(scope: NetworkScope, leadId: string): Promise<boolean> {
+  const { data, error } = await scope.supabase
+    .from("leads")
+    .update({
+      deleted_at: new Date().toISOString(),
+      deleted_by: scope.userId,
+      deletion_reason: "borrado desde la aplicacion",
+    })
+    .eq("id", leadId)
+    .eq("partner_id", scope.partnerId)
+    .is("deleted_at", null)
+    .select("id")
+    .maybeSingle();
+
+  if (error) throw new Error(`No se pudo eliminar el lead: ${error.message}`);
+  return Boolean(data);
+}
+
+export async function countLeads(scope: NetworkScope): Promise<number> {
+  const { count, error } = await scope.supabase
+    .from("leads")
+    .select("id", { count: "exact", head: true })
+    .eq("partner_id", scope.partnerId)
+    .is("deleted_at", null);
+
+  if (error) throw new Error(`No se pudieron contar los leads: ${error.message}`);
+  return count ?? 0;
+}
+
+/** Historico de etapas de un lead. Solo lectura: en la base es append-only. */
+export async function listLeadStageHistory(
+  scope: NetworkScope,
+  leadId: string,
+): Promise<Array<{ id: string; fromStage: string | null; toStage: string; note: string | null; changedAt: string }>> {
+  const { data, error } = await scope.supabase
+    .from("lead_stage_history")
+    .select("id,from_stage_id,to_stage_id,note,changed_at")
+    .eq("lead_id", leadId)
+    .order("changed_at", { ascending: false })
+    .limit(100);
+
+  if (error) throw new Error(`No se pudo leer el historico: ${error.message}`);
+
+  const stages = await listStages(scope);
+  const stageById = new Map(stages.map((stage) => [stage.id, stage.name]));
+
+  return (data ?? []).map((row) => ({
+    id: row.id,
+    fromStage: row.from_stage_id ? stageById.get(row.from_stage_id) ?? null : null,
+    toStage: stageById.get(row.to_stage_id) ?? "Sin etapa",
+    note: row.note,
+    changedAt: row.changed_at,
+  }));
+}
+
+// ---------------------------------------------------------------------------
+// Actividades
+// ---------------------------------------------------------------------------
+
+export async function listActivities(
+  scope: NetworkScope,
+  options: { limit?: number; contactId?: string; leadId?: string } = {},
+): Promise<ActivityView[]> {
+  let query = scope.supabase
+    .from("activities")
+    .select(
+      "id,activity_type,subject,description,contact_id,lead_id,scheduled_at,completed_at,created_at",
+    )
+    .eq("partner_id", scope.partnerId)
+    .is("deleted_at", null)
+    .order("created_at", { ascending: false })
+    .limit(options.limit ?? 200);
+
+  if (options.contactId) query = query.eq("contact_id", options.contactId);
+  if (options.leadId) query = query.eq("lead_id", options.leadId);
+
+  const { data, error } = await query;
+  if (error) throw new Error(`No se pudieron leer las actividades: ${error.message}`);
+
+  const rows = data ?? [];
+  if (rows.length === 0) return [];
+
+  const contactIds = [...new Set(rows.map((row) => row.contact_id).filter(Boolean))] as string[];
+  const leadIds = [...new Set(rows.map((row) => row.lead_id).filter(Boolean))] as string[];
+
+  const contactMap = new Map<string, string>();
+  const leadMap = new Map<string, string>();
+
+  if (contactIds.length > 0) {
+    const { data: contacts } = await scope.supabase
+      .from("contacts")
+      .select("id,full_name,company")
+      .in("id", contactIds);
+    for (const contact of contacts ?? []) {
+      contactMap.set(contact.id, contact.full_name || contact.company || "Contacto");
+    }
+  }
+
+  if (leadIds.length > 0) {
+    const { data: leads } = await scope.supabase
+      .from("leads")
+      .select("id,title")
+      .in("id", leadIds);
+    for (const lead of leads ?? []) leadMap.set(lead.id, lead.title);
+  }
+
+  return rows.map((row) => ({
+    id: row.id,
+    type: row.activity_type,
+    subject: row.subject,
+    description: row.description,
+    contactId: row.contact_id,
+    contactName: row.contact_id ? contactMap.get(row.contact_id) ?? null : null,
+    leadId: row.lead_id,
+    leadTitle: row.lead_id ? leadMap.get(row.lead_id) ?? null : null,
+    scheduledAt: row.scheduled_at,
+    completedAt: row.completed_at,
+    createdAt: row.created_at,
+  }));
+}
+
+export async function createActivity(
+  scope: NetworkScope,
+  input: {
+    type: string;
+    subject: string;
+    description?: string | null;
+    contactId?: string | null;
+    leadId?: string | null;
+    scheduledAt?: string | null;
+    completedAt?: string | null;
+  },
+): Promise<string> {
+  const { data, error } = await scope.supabase
+    .from("activities")
+    .insert({
+      owner_id: scope.networkOwnerId,
+      partner_id: scope.partnerId,
+      activity_type: input.type,
+      subject: input.subject,
+      description: input.description ?? null,
+      contact_id: input.contactId ?? null,
+      lead_id: input.leadId ?? null,
+      scheduled_at: input.scheduledAt ?? null,
+      completed_at: input.completedAt ?? null,
+    })
+    .select("id")
+    .single();
+
+  if (error || !data) {
+    throw new Error(`No se pudo guardar la actividad: ${error?.message ?? "error desconocido"}`);
+  }
+  return data.id;
+}
+
+// ---------------------------------------------------------------------------
+// Calendario
+// ---------------------------------------------------------------------------
+
+export async function listCalendarEvents(
+  scope: NetworkScope,
+  options: { from?: string; to?: string } = {},
+): Promise<CalendarEventView[]> {
+  let query = scope.supabase
+    .from("calendar_events")
+    .select("id,title,description,starts_at,ends_at,contact_id,lead_id")
+    .eq("partner_id", scope.partnerId)
+    .is("deleted_at", null)
+    .order("starts_at", { ascending: true })
+    .limit(500);
+
+  if (options.from) query = query.gte("starts_at", options.from);
+  if (options.to) query = query.lte("starts_at", options.to);
+
+  const { data, error } = await query;
+  if (error) throw new Error(`No se pudieron leer los eventos: ${error.message}`);
+
+  const rows = data ?? [];
+  if (rows.length === 0) return [];
+
+  const contactIds = [...new Set(rows.map((row) => row.contact_id).filter(Boolean))] as string[];
+  const leadIds = [...new Set(rows.map((row) => row.lead_id).filter(Boolean))] as string[];
+
+  const contactMap = new Map<string, string>();
+  const leadMap = new Map<string, string>();
+
+  if (contactIds.length > 0) {
+    const { data: contacts } = await scope.supabase
+      .from("contacts")
+      .select("id,full_name,company")
+      .in("id", contactIds);
+    for (const contact of contacts ?? []) {
+      contactMap.set(contact.id, contact.full_name || contact.company || "Contacto");
+    }
+  }
+
+  if (leadIds.length > 0) {
+    const { data: leads } = await scope.supabase
+      .from("leads")
+      .select("id,title")
+      .in("id", leadIds);
+    for (const lead of leads ?? []) leadMap.set(lead.id, lead.title);
+  }
+
+  return rows.map((row) => ({
+    id: row.id,
+    title: row.title,
+    description: row.description,
+    startsAt: row.starts_at,
+    endsAt: row.ends_at,
+    contactId: row.contact_id,
+    contactName: row.contact_id ? contactMap.get(row.contact_id) ?? null : null,
+    leadId: row.lead_id,
+    leadTitle: row.lead_id ? leadMap.get(row.lead_id) ?? null : null,
+  }));
+}
+
+export async function createCalendarEvent(
+  scope: NetworkScope,
+  input: {
+    title: string;
+    description?: string | null;
+    startsAt: string;
+    endsAt: string;
+    contactId?: string | null;
+    leadId?: string | null;
+  },
+): Promise<string> {
+  const { data, error } = await scope.supabase
+    .from("calendar_events")
+    .insert({
+      owner_id: scope.networkOwnerId,
+      partner_id: scope.partnerId,
+      title: input.title,
+      description: input.description ?? null,
+      starts_at: input.startsAt,
+      ends_at: input.endsAt,
+      contact_id: input.contactId ?? null,
+      lead_id: input.leadId ?? null,
+    })
+    .select("id")
+    .single();
+
+  if (error || !data) {
+    throw new Error(`No se pudo guardar el evento: ${error?.message ?? "error desconocido"}`);
+  }
+  return data.id;
+}
+
+export async function deleteCalendarEvent(
+  scope: NetworkScope,
+  eventId: string,
+): Promise<boolean> {
+  const { data, error } = await scope.supabase
+    .from("calendar_events")
+    .update({
+      deleted_at: new Date().toISOString(),
+      deleted_by: scope.userId,
+      deletion_reason: "borrado desde la aplicacion",
+    })
+    .eq("id", eventId)
+    .eq("partner_id", scope.partnerId)
+    .is("deleted_at", null)
+    .select("id")
+    .maybeSingle();
+
+  if (error) throw new Error(`No se pudo eliminar el evento: ${error.message}`);
+  return Boolean(data);
+}
+
+// ---------------------------------------------------------------------------
+// Tareas
+// ---------------------------------------------------------------------------
+
+export async function listTasks(scope: NetworkScope): Promise<TaskView[]> {
+  const { data, error } = await scope.supabase
+    .from("tasks")
+    .select(
+      "id,title,description,due_at,status,priority,contact_id,lead_id,completed_at,created_at",
+    )
+    .eq("partner_id", scope.partnerId)
+    .is("deleted_at", null)
+    .order("due_at", { ascending: true, nullsFirst: false })
+    .limit(300);
+
+  if (error) throw new Error(`No se pudieron leer las tareas: ${error.message}`);
+
+  return (data ?? []).map((row) => ({
+    id: row.id,
+    title: row.title,
+    description: row.description,
+    dueAt: row.due_at,
+    status: row.status,
+    priority: row.priority,
+    contactId: row.contact_id,
+    leadId: row.lead_id,
+    completedAt: row.completed_at,
+    createdAt: row.created_at,
+  }));
+}
+
+export async function countOpenTasks(scope: NetworkScope): Promise<number> {
+  const { count, error } = await scope.supabase
+    .from("tasks")
+    .select("id", { count: "exact", head: true })
+    .eq("partner_id", scope.partnerId)
+    .is("deleted_at", null)
+    .neq("status", "completed")
+    .neq("status", "cancelled");
+
+  if (error) throw new Error(`No se pudieron contar las tareas: ${error.message}`);
+  return count ?? 0;
+}
+
+export async function createTask(
+  scope: NetworkScope,
+  input: {
+    title: string;
+    description?: string | null;
+    dueAt?: string | null;
+    status?: string;
+    priority?: string;
+    contactId?: string | null;
+    leadId?: string | null;
+  },
+): Promise<string> {
+  const { data, error } = await scope.supabase
+    .from("tasks")
+    .insert({
+      owner_id: scope.networkOwnerId,
+      partner_id: scope.partnerId,
+      title: input.title,
+      description: input.description ?? null,
+      due_at: input.dueAt ?? null,
+      status: input.status ?? "pending",
+      priority: input.priority ?? "normal",
+      contact_id: input.contactId ?? null,
+      lead_id: input.leadId ?? null,
+      created_by: scope.userId,
+    })
+    .select("id")
+    .single();
+
+  if (error || !data) {
+    throw new Error(`No se pudo guardar la tarea: ${error?.message ?? "error desconocido"}`);
+  }
+  return data.id;
+}
+
+export async function updateTaskStatus(
+  scope: NetworkScope,
+  taskId: string,
+  status: string,
+): Promise<boolean> {
+  const { data, error } = await scope.supabase
+    .from("tasks")
+    .update({
+      status,
+      completed_at: status === "completed" ? new Date().toISOString() : null,
+    })
+    .eq("id", taskId)
+    .eq("partner_id", scope.partnerId)
+    .is("deleted_at", null)
+    .select("id")
+    .maybeSingle();
+
+  if (error) throw new Error(`No se pudo actualizar la tarea: ${error.message}`);
+  return Boolean(data);
+}
+
+export async function deleteTask(scope: NetworkScope, taskId: string): Promise<boolean> {
+  const { data, error } = await scope.supabase
+    .from("tasks")
+    .update({
+      deleted_at: new Date().toISOString(),
+      deleted_by: scope.userId,
+      deletion_reason: "borrado desde la aplicacion",
+    })
+    .eq("id", taskId)
+    .eq("partner_id", scope.partnerId)
+    .is("deleted_at", null)
+    .select("id")
+    .maybeSingle();
+
+  if (error) throw new Error(`No se pudo eliminar la tarea: ${error.message}`);
+  return Boolean(data);
+}
+
+// ---------------------------------------------------------------------------
+// Recomendaciones "Next Best Action"
+// ---------------------------------------------------------------------------
+
+export async function listNbaEvents(
+  scope: NetworkScope,
+  options: { limit?: number } = {},
+): Promise<NbaEventView[]> {
+  const { data, error } = await scope.supabase
+    .from("nba_recommendation_events")
+    .select(
+      "id,kind,lead_id,task_id,recommendation_key,recommendation_date,title_snapshot,score,factors,action_snapshot,message_snapshot,status,acted_at,created_at",
+    )
+    .eq("partner_id", scope.partnerId)
+    .order("created_at", { ascending: false })
+    .limit(options.limit ?? 200);
+
+  if (error) throw new Error(`No se pudieron leer las recomendaciones: ${error.message}`);
+
+  return (data ?? []).map((row) => ({
+    id: row.id,
+    kind: row.kind,
+    targetId: row.kind === "lead" ? row.lead_id : row.task_id,
+    recommendationKey: row.recommendation_key,
+    recommendationDate: row.recommendation_date,
+    titleSnapshot: row.title_snapshot,
+    score: row.score,
+    factors: row.factors,
+    actionSnapshot: row.action_snapshot,
+    messageSnapshot: row.message_snapshot,
+    status: row.status,
+    actedAt: row.acted_at,
+    createdAt: row.created_at,
+  }));
+}
+
+export async function recordNbaEvent(
+  scope: NetworkScope,
+  input: {
+    kind: "lead" | "task";
+    leadId?: string | null;
+    taskId?: string | null;
+    recommendationKey: string;
+    titleSnapshot: string;
+    score: number;
+    factors?: unknown[];
+    actionSnapshot: string;
+    messageSnapshot?: string | null;
+  },
+): Promise<string | null> {
+  const { data, error } = await scope.supabase
+    .from("nba_recommendation_events")
+    .insert({
+      owner_id: scope.networkOwnerId,
+      partner_id: scope.partnerId,
+      lead_id: input.leadId ?? null,
+      task_id: input.taskId ?? null,
+      recommendation_key: input.recommendationKey,
+      kind: input.kind,
+      title_snapshot: input.titleSnapshot,
+      score: input.score,
+      factors: (input.factors ?? []) as never,
+      action_snapshot: input.actionSnapshot,
+      message_snapshot: input.messageSnapshot ?? null,
+      recommended_by: scope.userId,
+    })
+    .select("id")
+    .single();
+
+  // La clave diaria es unica: si ya se recommandé hoy, no se duplica.
+  if (error) return null;
+  return data?.id ?? null;
+}
+
+export async function transitionNbaEvent(
+  scope: NetworkScope,
+  eventId: string,
+  status: "executed" | "dismissed",
+): Promise<string> {
+  const { data, error } = await scope.supabase.rpc("transition_nba_recommendation_event", {
+    p_event_id: eventId,
+    p_new_status: status,
+  });
+
+  if (error) throw new Error(`No se pudo cerrar la recomendacion: ${error.message}`);
+  return typeof data === "string" ? data : "ok";
+}
+
+// ---------------------------------------------------------------------------
+// Estructura de la red: socios, equipos y metricas agregadas
+// ---------------------------------------------------------------------------
+
+export async function listPartners(scope: NetworkScope): Promise<PartnerView[]> {
+  const { data, error } = await scope.supabase
+    .from("partners")
+    .select("id,auth_user_id,sponsor_id,team_id,display_name,status,joined_on")
+    .eq("owner_id", scope.networkOwnerId)
+    .is("deleted_at", null)
+    .order("display_name", { ascending: true });
+
+  if (error) throw new Error(`No se pudo leer la estructura de socios: ${error.message}`);
+
+  const partners = data ?? [];
+  const teams = await listTeams(scope);
+  const teamById = new Map(teams.map((team) => [team.id, team.name]));
+
+  const descendants = collectDescendantIds(
+    partners.map((partner) => ({
+      id: partner.id,
+      sponsorId: partner.sponsor_id,
+    })),
+    scope.partnerId,
+  );
+
+  return partners.map((partner) => ({
+    id: partner.id,
+    authUserId: partner.auth_user_id,
+    displayName: partner.display_name,
+    sponsorId: partner.sponsor_id,
+    teamId: partner.team_id,
+    teamName: partner.team_id ? teamById.get(partner.team_id) ?? null : null,
+    status: partner.status,
+    joinedOn: partner.joined_on,
+    isOwn: partner.id === scope.partnerId,
+    isDescendant: descendants.includes(partner.id),
+  }));
+}
+
+/** Descendientes de un nodo (hijos y nietos), sin tocar la base de datos. */
+export function collectDescendantIds(
+  partners: Array<{ id: string; sponsorId: string | null }>,
+  rootId: string,
+): string[] {
+  const childrenOf = new Map<string, string[]>();
+  for (const partner of partners) {
+    if (!partner.sponsorId) continue;
+    const bucket = childrenOf.get(partner.sponsorId) ?? [];
+    bucket.push(partner.id);
+    childrenOf.set(partner.sponsorId, bucket);
+  }
+
+  const result: string[] = [];
+  const queue = [...(childrenOf.get(rootId) ?? [])];
+  while (queue.length > 0) {
+    const id = queue.shift();
+    if (!id || result.includes(id)) continue;
+    result.push(id);
+    queue.push(...(childrenOf.get(id) ?? []));
+  }
+  return result;
+}
+
+export async function listTeams(scope: NetworkScope): Promise<TeamView[]> {
+  const { data, error } = await scope.supabase
+    .from("teams")
+    .select("id,name,description")
+    .eq("owner_id", scope.networkOwnerId)
+    .is("deleted_at", null)
+    .order("name", { ascending: true });
+
+  if (error) throw new Error(`No se pudieron leer los equipos: ${error.message}`);
+  return (data ?? []).map((team) => ({
+    id: team.id,
+    name: team.name,
+    description: team.description,
+  }));
+}
+
+export async function createTeam(
+  scope: NetworkScope,
+  input: { name: string; description?: string | null },
+): Promise<string> {
+  const { data, error } = await scope.supabase
+    .from("teams")
+    .insert({
+      owner_id: scope.networkOwnerId,
+      name: input.name,
+      description: input.description ?? null,
+    })
+    .select("id")
+    .single();
+
+  if (error || !data) {
+    throw new Error(`No se pudo crear el equipo: ${error?.message ?? "error desconocido"}`);
+  }
+  return data.id;
+}
+
+/**
+ * Alta de socio con login. La lista blanca de cuentas vive en la base de
+ * datos: esta funcion llama a la RPC que escribe en ella.
+ */
+export async function invitePartner(
+  scope: NetworkScope,
+  input: { email: string; displayName: string; teamId?: string | null; sponsorId?: string | null },
+): Promise<string> {
+  const { data, error } = await scope.supabase.rpc("invite_partner", {
+    p_email: input.email,
+    p_display_name: input.displayName,
+    p_team_id: input.teamId ?? null,
+    p_sponsor_id: input.sponsorId ?? null,
+  });
+
+  if (error) throw new Error(`No se pudo dar de alta el socio: ${error.message}`);
+  return typeof data === "string" ? data : "created";
+}
+
+/**
+ * Cambia el estado de un nodo de socio. No es un borrado: el nodo conserva su
+ * historial estructural, pero deja de operar.
+ */
+export async function setPartnerStatus(
+  scope: NetworkScope,
+  partnerId: string,
+  status: string,
+): Promise<boolean> {
+  const { data, error } = await scope.supabase
+    .from("partners")
+    .update({ status, updated_at: new Date().toISOString() })
+    .eq("id", partnerId)
+    .eq("owner_id", scope.networkOwnerId)
+    .is("deleted_at", null)
+    .select("id")
+    .maybeSingle();
+
+  if (error) throw new Error(`No se pudo cambiar el estado del socio: ${error.message}`);
+  return Boolean(data);
+}
+
+/** Baja logica de un nodo de socio. */
+export async function removePartner(
+  scope: NetworkScope,
+  partnerId: string,
+): Promise<boolean> {
+  const { data, error } = await scope.supabase
+    .from("partners")
+    .update({
+      status: "withdrawn",
+      deleted_at: new Date().toISOString(),
+      deleted_by: scope.userId,
+      deletion_reason: "baja solicitada por el titular de la red",
+    })
+    .eq("id", partnerId)
+    .eq("owner_id", scope.networkOwnerId)
+    .is("deleted_at", null)
+    .select("id")
+    .maybeSingle();
+
+  if (error) throw new Error(`No se pudo dar de baja el socio: ${error.message}`);
+  return Boolean(data);
+}
+
+/** Asigna un socio a un equipo de la red. */
+export async function assignPartnerTeam(
+  scope: NetworkScope,
+  partnerId: string,
+  teamId: string | null,
+): Promise<boolean> {
+  const { data, error } = await scope.supabase
+    .from("partners")
+    .update({ team_id: teamId, updated_at: new Date().toISOString() })
+    .eq("id", partnerId)
+    .eq("owner_id", scope.networkOwnerId)
+    .is("deleted_at", null)
+    .select("id")
+    .maybeSingle();
+
+  if (error) throw new Error(`No se pudo asignar el equipo: ${error.message}`);
+  return Boolean(data);
+}
+
+/**
+ * Altas de socios pendientes de registro. Solo el titular de la red puede
+ * leerlas: el correo vive en la lista blanca de cuentas, que el navegador no
+ * puede consultar directamente.
+ */
+export async function listPartnerInvitations(
+  scope: NetworkScope,
+): Promise<Array<{ partnerId: string; email: string; displayName: string | null; createdAt: string }>> {
+  const { data, error } = await scope.supabase.rpc("list_partner_invitations");
+
+  if (error) return [];
+
+  return (data ?? []).map((row) => ({
+    partnerId: row.partner_id,
+    email: row.email,
+    displayName: row.display_name,
+    createdAt: row.created_at,
+  }));
+}
+
+export type NetworkMetricView = {
+  id: string;
+  groupPartnerId: string;
+  groupName: string | null;
+  periodStart: string;
+  periodEnd: string;
+  source: string;
+  cohortSize: number | null;
+  aggregateLeads: number | null;
+  aggregateConversions: number | null;
+  aggregateVolume: number | null;
+};
+
+/**
+ * Metricas agregadas de la red. Solo se devuelven las que la base de datos
+ * permite publicar (umbral k = 5 aplicado en SQL): las suprimidas llegan con
+ * valor nulo, nunca con un numero inventado.
+ */
+export async function listNetworkMetrics(
+  scope: NetworkScope,
+): Promise<NetworkMetricView[]> {
+  const { data, error } = await scope.supabase
+    .from("network_metrics")
+    .select(
+      "id,group_partner_id,period_start,period_end,source,cohort_size,aggregate_leads,aggregate_conversions,aggregate_volume",
+    )
+    .eq("owner_id", scope.networkOwnerId)
+    .order("period_end", { ascending: false })
+    .limit(200);
+
+  if (error) throw new Error(`No se pudieron leer las metricas: ${error.message}`);
+
+  const partners = await listPartners(scope);
+  const nameById = new Map(partners.map((partner) => [partner.id, partner.displayName]));
+
+  return (data ?? []).map((row) => ({
+    id: row.id,
+    groupPartnerId: row.group_partner_id,
+    groupName: nameById.get(row.group_partner_id) ?? null,
+    periodStart: row.period_start,
+    periodEnd: row.period_end,
+    source: row.source,
+    cohortSize: row.cohort_size,
+    aggregateLeads: row.aggregate_leads,
+    aggregateConversions: row.aggregate_conversions,
+    aggregateVolume: row.aggregate_volume === null ? null : Number(row.aggregate_volume),
+  }));
+}
+
+/** Registro de supresiones: que se ocultó y por que. */
+export async function listSuppressions(
+  scope: NetworkScope,
+): Promise<Array<{ id: string; reason: string; detail: string | null; periodStart: string | null; periodEnd: string | null }>> {
+  const { data, error } = await scope.supabase
+    .from("suppression_records")
+    .select("id,reason,detail,period_start,period_end")
+    .eq("owner_id", scope.networkOwnerId)
+    .order("created_at", { ascending: false })
+    .limit(100);
+
+  if (error) throw new Error(`No se pudieron leer las supresiones: ${error.message}`);
+
+  return (data ?? []).map((row) => ({
+    id: row.id,
+    reason: row.reason,
+    detail: row.detail,
+    periodStart: row.period_start,
+    periodEnd: row.period_end,
+  }));
+}
+
+/** Reinicio de la cartera propia. Solo afecta a los datos del usuario. */
+export async function resetOwnPortfolio(scope: NetworkScope): Promise<string> {
+  const { data, error } = await scope.supabase.rpc("reset_own_portfolio");
+  if (error) throw new Error(`No se pudo reiniciar la cartera: ${error.message}`);
+  return typeof data === "string" ? data : "reset";
+}

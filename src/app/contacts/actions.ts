@@ -2,10 +2,16 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { canManageWorkspace, getWorkspaceContext } from "@/lib/workspace-context";
+import { getNetworkContext, toScope } from "@/lib/network/context";
+import {
+  createActivity,
+  createContact,
+  deleteContact,
+  updateContact,
+} from "@/lib/network/repository";
+import { CONTACT_STATUSES, SERVICE_VERTICALS } from "@/lib/network/verticals";
 
-const CONTACT_STATUSES = ["new", "contacted", "qualified", "inactive"] as const;
-const ACTIVITY_TYPES = ["call", "email", "meeting", "note", "other"] as const;
+const ACTIVITY_TYPES = ["call", "email", "meeting", "task", "note", "other"] as const;
 
 function readText(formData: FormData, key: string) {
   const value = formData.get(key);
@@ -13,26 +19,57 @@ function readText(formData: FormData, key: string) {
 }
 
 function readContactFields(formData: FormData) {
-  const first_name = readText(formData, "first_name");
-  const last_name = readText(formData, "last_name") || null;
+  const fullName = readText(formData, "full_name");
   const email = readText(formData, "email").toLowerCase() || null;
   const phone = readText(formData, "phone") || null;
   const company = readText(formData, "company") || null;
   const source = readText(formData, "source") || null;
-  const status = readText(formData, "status") || "new";
+  const status = readText(formData, "status") || "lead";
+  const vertical = readText(formData, "vertical") || "other";
+  const purpose = readText(formData, "purpose") || null;
+  const legalBasis = readText(formData, "legal_basis") || null;
+  const consentRaw = readText(formData, "consent_at");
+  const doNotContact = formData.get("do_not_contact") === "on";
   const notes = readText(formData, "notes") || null;
 
-  if (!first_name || first_name.length > 100) return { error: "first_name" as const };
-  if (last_name && last_name.length > 100) return { error: "fields" as const };
+  if (!fullName || fullName.length > 100) return { error: "full_name" as const };
   if (email && (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))) {
     return { error: "email" as const };
   }
+  if (phone && phone.length > 40) return { error: "fields" as const };
+  if (company && company.length > 160) return { error: "fields" as const };
+  if (source && source.length > 100) return { error: "fields" as const };
+  if (purpose && purpose.length > 500) return { error: "fields" as const };
+  if (legalBasis && legalBasis.length > 100) return { error: "fields" as const };
   if (!CONTACT_STATUSES.includes(status as (typeof CONTACT_STATUSES)[number])) {
     return { error: "status" as const };
   }
+  if (!SERVICE_VERTICALS.includes(vertical as (typeof SERVICE_VERTICALS)[number])) {
+    return { error: "vertical" as const };
+  }
+
+  let consentAt: string | null = null;
+  if (consentRaw) {
+    const parsedConsent = new Date(consentRaw);
+    if (Number.isNaN(parsedConsent.getTime())) return { error: "fields" as const };
+    consentAt = parsedConsent.toISOString();
+  }
 
   return {
-    values: { first_name, last_name, email, phone, company, source, status, notes },
+    values: {
+      fullName,
+      email,
+      phone,
+      company,
+      source,
+      status,
+      vertical,
+      purpose,
+      legalBasis,
+      consentAt,
+      doNotContact,
+      notes,
+    },
   };
 }
 
@@ -40,15 +77,14 @@ export async function createContactAction(formData: FormData) {
   const parsed = readContactFields(formData);
   if ("error" in parsed) redirect(`/contacts/new?error=${parsed.error}`);
 
-  const { supabase, user, workspaceId } = await getWorkspaceContext();
-  const { error } = await supabase.from("contacts").insert({
-    ...parsed.values,
-    workspace_id: workspaceId,
-    created_by: user.id,
-    owner_user_id: user.id,
-  });
+  const context = await getNetworkContext();
+  const scope = toScope(context);
 
-  if (error) redirect("/contacts/new?error=save");
+  try {
+    await createContact(scope, parsed.values);
+  } catch {
+    redirect("/contacts/new?error=save");
+  }
 
   revalidatePath("/contacts");
   revalidatePath("/dashboard");
@@ -59,16 +95,17 @@ export async function updateContactAction(contactId: string, formData: FormData)
   const parsed = readContactFields(formData);
   if ("error" in parsed) redirect(`/contacts/${contactId}/edit?error=${parsed.error}`);
 
-  const { supabase, workspaceId } = await getWorkspaceContext();
-  const { data, error } = await supabase
-    .from("contacts")
-    .update(parsed.values)
-    .eq("id", contactId)
-    .eq("workspace_id", workspaceId)
-    .select("id")
-    .maybeSingle();
+  const context = await getNetworkContext();
+  const scope = toScope(context);
 
-  if (error || !data) redirect(`/contacts/${contactId}/edit?error=save`);
+  let updated = false;
+  try {
+    updated = await updateContact(scope, contactId, parsed.values);
+  } catch {
+    updated = false;
+  }
+
+  if (!updated) redirect(`/contacts/${contactId}/edit?error=save`);
 
   revalidatePath("/contacts");
   revalidatePath(`/contacts/${contactId}`);
@@ -76,29 +113,21 @@ export async function updateContactAction(contactId: string, formData: FormData)
 }
 
 export async function deleteContactAction(contactId: string) {
-  const { supabase, workspaceId, role } = await getWorkspaceContext();
-  if (!canManageWorkspace(role)) redirect(`/contacts/${contactId}?error=forbidden`);
+  const context = await getNetworkContext();
+  const scope = toScope(context);
 
-  // La función SQL realiza la comprobación y el borrado en una única transacción.
-  // Conserva oportunidades, actividades y tareas históricas desvinculándolas.
-  const { data: result, error } = await supabase.rpc(
-    "delete_contact_preserving_history",
-    {
-      p_workspace_id: workspaceId,
-      p_contact_id: contactId,
-    }
-  );
-
-  if (error) redirect(`/contacts/${contactId}?error=delete`);
-  if (result === "forbidden") redirect(`/contacts/${contactId}?error=forbidden`);
-  if (result === "not_found") redirect("/contacts?error=notfound");
-  if (result === "pending_opportunities") {
-    redirect(`/contacts/${contactId}?error=pending`);
+  // Borrado lógico: el contacto deja de ser visible y el histórico se conserva.
+  let deleted = false;
+  try {
+    deleted = await deleteContact(scope, contactId);
+  } catch {
+    deleted = false;
   }
-  if (result !== "deleted") redirect(`/contacts/${contactId}?error=delete`);
+
+  if (!deleted) redirect(`/contacts/${contactId}?error=notfound`);
 
   revalidatePath("/contacts");
-  revalidatePath("/opportunities");
+  revalidatePath(`/contacts/${contactId}`);
   revalidatePath("/dashboard");
   redirect("/contacts?deleted=1");
 }
@@ -106,34 +135,36 @@ export async function deleteContactAction(contactId: string) {
 export async function createContactActivityAction(contactId: string, formData: FormData) {
   const type = readText(formData, "type") || "note";
   const subject = readText(formData, "subject");
-  const body = readText(formData, "body") || null;
+  const description = readText(formData, "description") || null;
 
-  if (!ACTIVITY_TYPES.includes(type as (typeof ACTIVITY_TYPES)[number]) || !subject || subject.length > 160) {
+  if (!ACTIVITY_TYPES.includes(type as (typeof ACTIVITY_TYPES)[number])) {
+    redirect(`/contacts/${contactId}?activityError=validation`);
+  }
+  if (!subject || subject.length > 160) {
+    redirect(`/contacts/${contactId}?activityError=validation`);
+  }
+  if (description && description.length > 5000) {
     redirect(`/contacts/${contactId}?activityError=validation`);
   }
 
-  const { supabase, user, workspaceId } = await getWorkspaceContext();
+  const context = await getNetworkContext();
+  const scope = toScope(context);
 
-  const { data: contact } = await supabase
-    .from("contacts")
-    .select("id")
-    .eq("id", contactId)
-    .eq("workspace_id", workspaceId)
-    .maybeSingle();
+  const now = new Date().toISOString();
 
-  if (!contact) redirect("/contacts?error=notfound");
-
-  const { error } = await supabase.from("activities").insert({
-    workspace_id: workspaceId,
-    contact_id: contactId,
-    created_by: user.id,
-    owner_user_id: user.id,
-    type,
-    subject,
-    body,
-  });
-
-  if (error) redirect(`/contacts/${contactId}?activityError=save`);
+  try {
+    await createActivity(scope, {
+      type,
+      subject,
+      description,
+      contactId,
+      // Una tarea queda pendiente; el resto de interacciones ya ha ocurrido.
+      scheduledAt: type === "task" ? now : null,
+      completedAt: type === "task" ? null : now,
+    });
+  } catch {
+    redirect(`/contacts/${contactId}?activityError=save`);
+  }
 
   revalidatePath(`/contacts/${contactId}`);
   redirect(`/contacts/${contactId}?activityCreated=1`);

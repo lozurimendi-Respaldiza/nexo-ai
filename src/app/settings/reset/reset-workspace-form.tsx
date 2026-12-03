@@ -1,17 +1,16 @@
-﻿
-"use client";
+﻿"use client";
 
 import { useState } from "react";
-import { resetWorkspaceAction } from "./actions";
+import { resetPortfolioAction } from "./actions";
 
-export function ResetWorkspaceForm() {
+export function ResetPortfolioForm() {
   const [confirmation, setConfirmation] = useState("");
   const [acknowledged, setAcknowledged] = useState(false);
 
   const canSubmit = confirmation === "RESTABLECER" && acknowledged;
 
   return (
-    <form action={resetWorkspaceAction} className="mt-6 space-y-5">
+    <form action={resetPortfolioAction} className="mt-6 space-y-5">
       <div>
         <label
           htmlFor="confirmation"
@@ -50,9 +49,8 @@ export function ResetWorkspaceForm() {
 
         <span>
           Confirmo que entiendo que se eliminarán los contactos, oportunidades,
-          tareas, actividades, recomendaciones NBA e invitaciones pendientes de
-          este espacio de trabajo. Los usuarios, miembros, roles y el propio
-          espacio se conservarán.
+          tareas, actividades y recomendaciones NBA de MI CARTERA. La cartera de
+          mis socios, la estructura de la red y las cuentas se conservan.
         </span>
       </label>
 
@@ -65,7 +63,7 @@ export function ResetWorkspaceForm() {
           color: "#ffffff",
         }}
       >
-        Restablecer espacio de trabajo
+        Restablecer mi cartera
       </button>
     </form>
   );

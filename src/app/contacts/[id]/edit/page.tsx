@@ -3,7 +3,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { updateContactAction } from "@/app/contacts/actions";
 import { ContactForm } from "@/app/contacts/contact-form";
-import { getWorkspaceContext } from "@/lib/workspace-context";
+import { getNetworkContext, toScope } from "@/lib/network/context";
+import { getContact } from "@/lib/network/repository";
 
 type EditContactPageProps = {
   params: Promise<{ id: string }>;
@@ -16,16 +17,17 @@ export default async function EditContactPage({
 }: EditContactPageProps) {
   const { id } = await params;
   const { error } = await searchParams;
-  const { supabase, workspaceId } = await getWorkspaceContext();
+  const context = await getNetworkContext();
+  const scope = toScope(context);
 
-  const { data: contact, error: contactError } = await supabase
-    .from("contacts")
-    .select("*")
-    .eq("id", id)
-    .eq("workspace_id", workspaceId)
-    .maybeSingle();
+  let contact = null;
+  try {
+    contact = await getContact(scope, id);
+  } catch {
+    contact = null;
+  }
 
-  if (contactError || !contact) notFound();
+  if (!contact) notFound();
 
   const updateAction = updateContactAction.bind(null, id);
 
@@ -45,8 +47,7 @@ export default async function EditContactPage({
         </h1>
 
         <p className="nexo-muted mt-2 text-sm">
-          Actualiza los datos de {contact.first_name}{" "}
-          {contact.last_name ?? ""}.
+          Actualiza los datos de {contact.fullName}.
         </p>
 
         {error && (

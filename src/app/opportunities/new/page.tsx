@@ -1,39 +1,59 @@
 
 import Link from "next/link";
-import { getWorkspaceContext } from "@/lib/workspace-context";
+import { getNetworkContext, toScope } from "@/lib/network/context";
+import { listContacts, listStages } from "@/lib/network/repository";
+import {
+  SERVICE_VERTICALS,
+  verticalLabel,
+  type ServiceVertical,
+} from "@/lib/network/verticals";
 import { createOpportunityAction } from "../actions";
 import { LocalDateTimeField } from "@/components/local-date-time";
 
 export const dynamic = "force-dynamic";
 
-const stages = [
-  ["new", "Nuevo"],
-  ["contacted", "Contactado"],
-  ["qualified", "Cualificado"],
-  ["proposal", "Propuesta"],
-  ["negotiation", "Negociación"],
-  ["won", "Ganado"],
-  ["lost", "Perdido"],
-] as const;
-
 const inputClass =
   "nexo-field mt-1 block w-full rounded-lg px-3 py-2.5 text-sm outline-none transition focus:ring-2";
+
+const PRIORITIES = [
+  { value: 0, label: "0 · Sin prioridad" },
+  { value: 1, label: "1 · Muy baja" },
+  { value: 2, label: "2 · Baja" },
+  { value: 3, label: "3 · Normal" },
+  { value: 4, label: "4 · Alta" },
+  { value: 5, label: "5 · Máxima" },
+];
 
 export default async function NewOpportunityPage({
   searchParams,
 }: {
-  searchParams: Promise<{ error?: string }>;
+  searchParams: Promise<{ error?: string; vertical?: string }>;
 }) {
   const params = await searchParams;
-  const { supabase, workspaceId } = await getWorkspaceContext();
-  const db = supabase;
+  const context = await getNetworkContext();
+  const scope = toScope(context);
 
-  const { data: contacts } = await db
-    .from("contacts")
-    .select("id,first_name,last_name,company")
-    .eq("workspace_id", workspaceId)
-    .order("first_name")
-    .limit(500);
+  const requested = SERVICE_VERTICALS.includes(
+    params.vertical as ServiceVertical
+  )
+    ? (params.vertical as ServiceVertical)
+    : null;
+
+  const stages = await listStages(scope, requested ?? undefined);
+  const contacts = await listContacts(scope);
+
+  // Vertical activo: el pedido en la URL o, si no hay, el primero que tenga
+  // etapas configuradas.
+  const vertical =
+    requested ??
+    SERVICE_VERTICALS.find((item) =>
+      stages.some((stage) => stage.vertical === item)
+    ) ??
+    "other";
+
+  const verticalStages = stages.filter(
+    (stage) => stage.vertical === vertical
+  );
 
   return (
     <main className="nexo-page px-5 py-8 sm:px-8">
@@ -102,8 +122,9 @@ export default async function NewOpportunityPage({
               color: "var(--danger)",
             }}
           >
-            No se pudo crear la oportunidad. Revisa los datos introducidos e
-            inténtalo de nuevo.
+            {params.error === "stage"
+              ? "La etapa seleccionada no pertenece al vertical elegido. Vuelve a elegir la etapa."
+              : "No se pudo crear la oportunidad. Revisa los datos introducidos e inténtalo de nuevo."}
           </p>
         )}
 
@@ -114,119 +135,204 @@ export default async function NewOpportunityPage({
             </h2>
 
             <p className="nexo-muted mt-1 text-sm">
-              Completa la información comercial. Podrás modificarla
-              posteriormente.
+              Elige el vertical de servicio: las etapas disponibles dependen de
+              él.
             </p>
           </div>
 
-          <form action={createOpportunityAction} className="space-y-5">
-            <Field label="Nombre de la oportunidad">
-              <input
-                name="title"
-                required
-                minLength={2}
-                maxLength={160}
-                className={inputClass}
-                placeholder="Ej. Renovación de suministro de empresa"
-              />
-            </Field>
-
-            <Field label="Contacto asociado">
+          <form
+            action="/opportunities/new"
+            method="get"
+            className="mb-6 flex flex-wrap items-end gap-3 rounded-lg border p-4"
+            style={{ borderColor: "var(--line)" }}
+          >
+            <label
+              className="block flex-1 text-sm font-medium"
+              style={{ color: "var(--ink)" }}
+            >
+              Vertical de servicio
               <select
-                name="contact_id"
+                name="vertical"
+                defaultValue={vertical}
                 className={inputClass}
-                defaultValue=""
               >
-                <option value="">Sin contacto vinculado</option>
-                {(contacts ?? []).map((contact) => (
-                  <option key={contact.id} value={contact.id}>
-                    {[contact.first_name, contact.last_name]
-                      .filter(Boolean)
-                      .join(" ") || "Contacto"}
-                    {contact.company ? ` · ${contact.company}` : ""}
+                {SERVICE_VERTICALS.map((item) => (
+                  <option key={item} value={item}>
+                    {verticalLabel(item)}
                   </option>
                 ))}
               </select>
-            </Field>
+            </label>
 
-            <div className="grid gap-5 sm:grid-cols-2">
-              <Field label="Valor estimado (€)">
+            <button
+              type="submit"
+              className="rounded-lg border px-4 py-2.5 text-sm font-medium transition-colors"
+              style={{
+                borderColor: "var(--line)",
+                backgroundColor: "var(--surface-secondary)",
+                color: "var(--ink)",
+              }}
+            >
+              Ver etapas
+            </button>
+          </form>
+
+          {verticalStages.length === 0 ? (
+            <p
+              role="alert"
+              className="mb-6 rounded-lg border p-3 text-sm"
+              style={{
+                borderColor: "var(--danger)",
+                backgroundColor: "var(--danger-soft)",
+                color: "var(--danger)",
+              }}
+            >
+              Este vertical no tiene etapas configuradas en la red. Elige otro
+              vertical para registrar la oportunidad.
+            </p>
+          ) : (
+            <form action={createOpportunityAction} className="space-y-5">
+              <input type="hidden" name="vertical" value={vertical} />
+
+              <Field label="Nombre de la oportunidad">
                 <input
-                  name="value"
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  defaultValue="0"
+                  name="title"
+                  required
+                  minLength={2}
+                  maxLength={160}
                   className={inputClass}
+                  placeholder="Ej. Renovación de suministro de empresa"
                 />
               </Field>
 
-              <Field label="Probabilidad de cierre (%)">
-                <input
-                  name="probability"
-                  type="number"
-                  min="0"
-                  max="100"
-                  step="1"
-                  defaultValue="10"
-                  className={inputClass}
-                />
-              </Field>
-
-              <Field label="Etapa">
+              <Field label="Contacto asociado">
                 <select
-                  name="stage"
-                  defaultValue="new"
+                  name="contact_id"
                   className={inputClass}
+                  defaultValue=""
                 >
-                  {stages.map(([value, label]) => (
-                    <option key={value} value={value}>
-                      {label}
+                  <option value="">Sin contacto vinculado</option>
+                  {contacts.map((contact) => (
+                    <option key={contact.id} value={contact.id}>
+                      {contact.fullName}
+                      {contact.company ? ` · ${contact.company}` : ""}
                     </option>
                   ))}
                 </select>
               </Field>
 
-              <Field label="Fecha prevista de cierre">
+              <div className="grid gap-5 sm:grid-cols-2">
+                <Field label="Etapa">
+                  <select
+                    name="stage_id"
+                    required
+                    defaultValue={verticalStages[0]?.id ?? ""}
+                    className={inputClass}
+                  >
+                    {verticalStages.map((stage) => (
+                      <option key={stage.id} value={stage.id}>
+                        {stage.name}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+
+                <Field label="Prioridad">
+                  <select
+                    name="priority"
+                    defaultValue="3"
+                    className={inputClass}
+                  >
+                    {PRIORITIES.map((item) => (
+                      <option key={item.value} value={item.value}>
+                        {item.label}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+
+                <Field label="Valor estimado (€)">
+                  <input
+                    name="value"
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    defaultValue="0"
+                    className={inputClass}
+                  />
+                </Field>
+
+                <Field label="Puntuación de cualificación (0-100)">
+                  <input
+                    name="score"
+                    type="number"
+                    min="0"
+                    max="100"
+                    step="1"
+                    className={inputClass}
+                    placeholder="Sin puntuación"
+                  />
+                </Field>
+
+                <Field label="Fecha prevista de cierre">
+                  <input
+                    name="expected_close_date"
+                    type="date"
+                    className={inputClass}
+                  />
+                </Field>
+
+                <Field label="Fecha de la próxima acción">
+                  <LocalDateTimeField
+                    name="next_action_at"
+                    className={inputClass}
+                  />
+                </Field>
+              </div>
+
+              <Field label="Descripción de la próxima acción">
                 <input
-                  name="expected_close_date"
-                  type="date"
+                  name="next_action_description"
+                  maxLength={180}
+                  className={inputClass}
+                  placeholder="Ej. Llamar para confirmar la visita"
+                />
+              </Field>
+
+              <Field label="Notas">
+                <textarea
+                  name="notes"
+                  rows={4}
+                  maxLength={2000}
                   className={inputClass}
                 />
               </Field>
 
-              <Field label="Fecha de la próxima acción">
-                <LocalDateTimeField
-                  name="next_action_at"
-                  className={inputClass}
-                />
-              </Field>
-            </div>
-
-            <div
-              className="flex flex-wrap justify-end gap-3 border-t pt-5"
-              style={{ borderColor: "var(--line)" }}
-            >
-              <Link
-                href="/opportunities"
-                className="nexo-field rounded-lg px-4 py-2.5 text-sm font-medium transition-colors"
+              <div
+                className="flex flex-wrap justify-end gap-3 border-t pt-5"
+                style={{ borderColor: "var(--line)" }}
               >
-                Cancelar
-              </Link>
+                <Link
+                  href="/opportunities"
+                  className="nexo-field rounded-lg px-4 py-2.5 text-sm font-medium transition-colors"
+                >
+                  Cancelar
+                </Link>
 
-              <button
-                type="submit"
-                className="rounded-lg px-5 py-2.5 text-sm font-semibold transition-colors"
-                style={{
-                  backgroundColor: "var(--accent-soft)",
-                  color: "var(--ink)",
-                  border: "1px solid var(--line)",
-                }}
-              >
-                Crear oportunidad
-              </button>
-            </div>
-          </form>
+                <button
+                  type="submit"
+                  className="rounded-lg px-5 py-2.5 text-sm font-semibold transition-colors"
+                  style={{
+                    backgroundColor: "var(--accent-soft)",
+                    color: "var(--ink)",
+                    border: "1px solid var(--line)",
+                  }}
+                >
+                  Crear oportunidad
+                </button>
+              </div>
+            </form>
+          )}
         </section>
       </div>
     </main>

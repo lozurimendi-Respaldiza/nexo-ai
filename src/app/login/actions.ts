@@ -1,72 +1,101 @@
 "use server";
 
-import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 
-function getText(formData: FormData, key: string) {
-  return String(formData.get(key) ?? "").trim();
+function fail(message: string): never {
+  redirect(`/login?error=${encodeURIComponent(message)}`);
 }
 
+/** Inicio de sesion. */
 export async function signInAction(formData: FormData) {
-  const email = getText(formData, "email").toLowerCase();
+  const email = String(formData.get("email") ?? "").trim().toLowerCase();
   const password = String(formData.get("password") ?? "");
 
-  if (!email || !password) redirect("/login?error=Completa%20todos%20los%20campos");
+  if (!email || !password) {
+    fail("Introduce tu correo y tu contraseña.");
+  }
 
   const supabase = await createClient();
   const { error } = await supabase.auth.signInWithPassword({ email, password });
 
-  if (error) redirect(`/login?error=${encodeURIComponent("No se pudo iniciar sesión. Comprueba tus credenciales.")}`);
-  redirect("/dashboard");
-}
-
-export async function signUpAction(formData: FormData) {
-  const name = getText(formData, "workspace_name");
-  const email = getText(formData, "email").toLowerCase();
-  const password = String(formData.get("password") ?? "");
-
-  if (name.length < 2 || name.length > 120) {
-    redirect(`/login?error=${encodeURIComponent("El nombre del espacio debe tener entre 2 y 120 caracteres")}`);
-  }
-  if (!email || password.length < 8) {
-    redirect(`/login?error=${encodeURIComponent("Introduce un email válido y una contraseña de al menos 8 caracteres")}`);
-  }
-
-  const supabase = await createClient();
-  const headerStore = await headers();
-  const host = headerStore.get("x-forwarded-host") ?? headerStore.get("host");
-  const protocol = headerStore.get("x-forwarded-proto") ?? "https";
-  const origin = host ? `${protocol}://${host}` : "http://localhost:3000";
-
-  const { data, error } = await supabase.auth.signUp({
-    email,
-    password,
-    options: {
-      emailRedirectTo: `${origin}/auth/callback?next=/dashboard`,
-      // Solo se usa como nombre inicial. Nunca para autorización ni roles.
-      data: { workspace_name: name },
-    },
-  });
-
-  if (error) redirect(`/login?error=${encodeURIComponent(error.message)}`);
-
-  if (data.session) {
-    const { error: workspaceError } = await supabase.rpc(
-      "create_workspace_for_current_user",
-      { workspace_name: name }
+  if (error) {
+    fail(
+      "No se pudo iniciar sesión. Revisa el correo y la contraseña e inténtalo de nuevo.",
     );
-    if (workspaceError) {
-      redirect(`/login?error=${encodeURIComponent("La cuenta se creó, pero no se pudo preparar el espacio de trabajo. Inicia sesión y vuelve a intentarlo.")}`);
-    }
-    redirect("/dashboard");
   }
 
-  redirect("/login?message=Revisa%20tu%20correo%20para%20confirmar%20la%20cuenta");
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) fail("No se pudo iniciar sesión.");
+
+  // Una cuenta sin nodo de socio necesita configurar su red antes de entrar.
+  const { data: partner } = await supabase
+    .from("partners")
+    .select("id")
+    .eq("auth_user_id", user.id)
+    .is("deleted_at", null)
+    .limit(1)
+    .maybeSingle();
+
+  redirect(partner ? "/dashboard" : "/onboarding");
 }
 
+/** Cierre de sesion. */
 export async function signOutAction() {
   const supabase = await createClient();
   await supabase.auth.signOut();
   redirect("/login");
+}
+
+/**
+ * Alta de cuenta.
+ *
+ * La autorizacion vive en la base de datos: solo se admiten los correos que el
+ * titular de la red ha dado de alta. Aqui solo se traducen los errores.
+ */
+export async function signUpAction(formData: FormData) {
+  const email = String(formData.get("email") ?? "").trim().toLowerCase();
+  const password = String(formData.get("password") ?? "");
+  const fullName = String(formData.get("full_name") ?? "").trim();
+
+  if (!email || !password || !fullName) {
+    fail("Completa nombre, correo y contraseña.");
+  }
+
+  if (password.length < 8) {
+    fail("La contraseña debe tener al menos 8 caracteres.");
+  }
+
+  const supabase = await createClient();
+  const { error } = await supabase.auth.signUp({
+    email,
+    password,
+    options: {
+      data: { full_name: fullName },
+      emailRedirectTo: `${process.env.NEXT_PUBLIC_SITE_URL ?? ""}/auth/callback`,
+    },
+  });
+
+  if (error) {
+    const notAllowed =
+      error.message.toLowerCase().includes("not allowed") ||
+      error.message.toLowerCase().includes("autoriz") ||
+      error.message.toLowerCase().includes("permit");
+
+    fail(
+      notAllowed
+        ? "Esta dirección todavía no está autorizada en la red. Pide al titular que te dé de alta."
+        : "No se pudo crear la cuenta. Inténtalo de nuevo.",
+    );
+  }
+
+  redirect(
+    "/login?message=" +
+      encodeURIComponent(
+        "Cuenta creada. Revisa tu correo para confirmar la dirección y entrar en tu red.",
+      ),
+  );
 }

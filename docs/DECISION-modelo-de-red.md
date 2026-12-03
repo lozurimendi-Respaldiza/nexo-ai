@@ -105,11 +105,17 @@ k = 5, en la base de datos y no en el código:
 autenticación reales, sesiones reales, dos leads en carteras distintas) y
 comprueba **28 reglas**. Resultado actual: **28/28**.
 
-La misma verificación entra en `npm test` (`tests/critical/privacy.b.test.ts`):
-si faltan credenciales, las pruebas se omiten; nunca se cuentan como
-superadas.
+`node scripts/verify_data_layer_b.mjs` monta un segundo escenario, con sus
+propias cuentas, y ejecuta **las mismas consultas que usa la aplicación**
+(el repositorio): comprueba los ámbitos de cartera, la lectura y la escritura
+cruzadas, la estructura visible para toda la red y el umbral k = 5.
+Resultado actual: **27/27**.
 
-Dos defectos reales encontrados y corregidos con estas pruebas:
+Las dos verificaciones entran en `npm test` (`tests/critical/privacy.b.test.ts` y
+`tests/critical/data-layer.b.test.ts`): si faltan credenciales, las pruebas se
+omiten; nunca se cuentan como superadas.
+
+Cuatro defectos reales encontrados y corregidos con estas pruebas:
 
 1. `network_metrics_small_group_hides_everything` estaba escrita con la lógica
    invertida: rechazaba los grupos válidos (5 socios, 10 leads) y aceptaba
@@ -119,27 +125,71 @@ Dos defectos reales encontrados y corregidos con estas pruebas:
    (al borrar un lead, su historial no se podía ir). Ahora la cascada está
    permitida (`pg_trigger_depth() > 1`) y la escritura explícita sigue
    prohibida.
+3. `updateLead` no persistía `service_vertical`: el cambio de vertical se
+   perdía al guardar el lead.
+4. La clave de servidor del entorno no la aceptaba ningún proyecto: las
+   llamadas privilegiadas fallaban con `401` y los correos de los socios
+   desaparecían de la página de socios **en silencio**.
 
 ## 6. Estado del código
 
-- **Esquema**: canónico, en el repositorio y aplicado en B. Las 6 migraciones
-  se pueden reejecutar desde cero (`supabase/apply-all.sql`, 58 KB, vía SQL
+- **Esquema**: canónico, en el repositorio y aplicado en B. Las 9 migraciones
+  se pueden reejecutar desde cero (`supabase/apply-all.sql`, 82 KB, vía SQL
   Editor sin credenciales).
-- **Aplicación**: sigue apuntando a A. Su capa de datos usa el modelo de
-  workspaces (264 referencias en 25 ficheros). Migrarla al modelo de red es el
-  siguiente incremento; cuando llegue, `NEXT_PUBLIC_*` pasan a B.
-- **Tipos**: `src/lib/supabase/database.types.b.ts` describe el esquema B y
-  está listo para sustituir a `database.types.ts` en ese momento.
+- **Aplicación**: migrada al modelo de red. `NEXT_PUBLIC_*` apunta a B y
+  `SUPABASE_SECRET_KEY_PROJECT_B` es la clave de servidor vigente.
+- **Capa de datos**: hay un único punto de acceso a los datos,
+  `src/lib/network/repository.ts`, y ninguna página consulta tablas de
+  Supabase directamente. El contexto de red (nodo propio, titular de la red,
+  rol) se resuelve en `src/lib/network/context.ts`.
+- **Tipos**: `src/lib/supabase/database.types.ts` describe el esquema B. El
+  modelo de workspaces retirado (contexto, tipos e invitaciones) está
+  archivado en `legacy/app-proyecto-a/` y `legacy/types-proyecto-a/`.
+
+### 6.1 Cambios del incremento (capa de datos)
+
+| Cambio | Por qué |
+| --- | --- |
+| `public.tasks` y `public.nba_recommendation_events` | La aplicación necesita tareas y trazabilidad de las recomendaciones NBA |
+| RPC `invite_partner`, `transition_nba_recommendation_event`, `reset_own_portfolio` | Las acciones sensibles se resuelven en la base de datos, no en el cliente |
+| RPC `ensure_network_bootstrap`, `list_partner_invitations` | Crear la red de forma idempotente y ver las altas pendientes |
+| `private.account_registry.partner_id` | Enlaza la cuenta con su nodo de socio al registrarse |
+| `handle_new_auth_user` redefinido | Activa el nodo pendiente y crea su cartera |
+| `probability` → `qualification_score`, `value` → `estimated_value` | Los nombres antiguos no describían lo que se almacena |
+| El histórico de etapas lo escribe la base de datos | `lead_stage_history` es append-only: la app ya no inserta actividades tipo `status_change` |
+| Un solo cliente Supabase (B) | No conviven A y B: mantener dos duplicaría el modelo de datos |
+
+### 6.2 Defectos encontrados y corregidos
+
+1. `updateLead` no persistía `service_vertical`: el cambio de vertical se
+   perdía al guardar.
+2. `signOutAction` estaba duplicado en el dashboard y en `login/actions.ts`.
+3. La clave de servidor del entorno (`SUPABASE_SECRET_KEY`) no la aceptaba
+   ningún proyecto: las llamadas privilegiadas fallaban con `401` y la página
+   de socios perdía los correos de los socios **en silencio**. Ahora
+   `src/lib/supabase/server-key.ts` prueba las candidatas y usa la primera
+   que el servidor acepta para el proyecto configurado.
+4. La API de administración de Supabase **no borra físicamente** las cuentas
+   (`auth.users` conserva la fila con `deleted_at`), así que volver a dar de
+   alta una cuenta de prueba fallaba con `email_exists`. Las verificaciones
+   reutilizan la cuenta existente y le restablecen la contraseña con `PUT`
+   (`PATCH` devuelve `405` en ese endpoint).
 
 ## 7. Comandos
 
 ```bash
-node scripts/verify_privacy_b.mjs        # verificación de privacidad en vivo
-node scripts/apply_migrations_b.mjs       # aplica las migraciones en B
+node scripts/verify_privacy_b.mjs        # verificación de privacidad en vivo (28)
+node scripts/verify_data_layer_b.mjs     # verificación de la capa de datos (27)
+node scripts/apply_migration_b.mjs <fichero>  # aplica una migración y sincroniza el historial
 node scripts/sync_migration_history.mjs   # historial = ficheros del repositorio
 node scripts/restore_project_b.mjs        # reanuda el proyecto si se pausa
 npm test                                 # incluye las críticas de B
 ```
+
+Las dos verificaciones en vivo comparten proyecto y cuentas, así que **no se
+pueden ejecutar en paralelo** (`vitest.config.mts` fija
+`fileParallelism: false`). Cada una usa cuentas propias para que una no borre
+el escenario de la otra.
 
 ## 8. Riesgo operativo
 

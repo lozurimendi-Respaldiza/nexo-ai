@@ -1,13 +1,12 @@
-﻿
-"use client";
+﻿"use client";
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ThemeSelector } from "@/components/theme-selector";
-import type { WorkspaceRole } from "@/lib/workspace-context";
+import type { NetworkRole } from "@/lib/network/context";
 
 type AppNavigationProps = {
-  role: WorkspaceRole;
+  role: NetworkRole;
 };
 
 const links = [
@@ -25,8 +24,8 @@ export function AppNavigation({ role }: AppNavigationProps) {
 
   const visibleLinks = [
     ...links,
-    ...(role === "owner" || role === "admin"
-      ? [{ href: "/settings/members", label: "Miembros" }]
+    ...(role === "owner"
+      ? [{ href: "/settings/members", label: "Socios" }]
       : []),
     ...(role === "owner"
       ? [{ href: "/settings/reset", label: "Administración" }]

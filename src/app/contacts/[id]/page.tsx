@@ -7,7 +7,10 @@ import {
   deleteContactAction,
 } from "@/app/contacts/actions";
 import { DeleteContactButton } from "@/app/contacts/delete-contact-button";
-import { getWorkspaceContext } from "@/lib/workspace-context";
+import { getNetworkContext, toScope } from "@/lib/network/context";
+import { getContact, listActivities } from "@/lib/network/repository";
+import type { ActivityView } from "@/lib/network/repository";
+import { contactStatusLabel, verticalLabel } from "@/lib/network/verticals";
 
 type ContactDetailProps = {
   params: Promise<{ id: string }>;
@@ -19,17 +22,11 @@ type ContactDetailProps = {
   }>;
 };
 
-const statusLabels: Record<string, string> = {
-  new: "Nuevo",
-  contacted: "Contactado",
-  qualified: "Cualificado",
-  inactive: "Inactivo",
-};
-
 const activityLabels: Record<string, string> = {
   call: "Llamada",
   email: "Email",
   meeting: "Reunión",
+  task: "Tarea",
   note: "Nota",
   other: "Otro",
 };
@@ -51,25 +48,25 @@ export default async function ContactDetailPage({
 }: ContactDetailProps) {
   const { id } = await params;
   const query = await searchParams;
-  const { supabase, workspaceId, canManageWorkspace } =
-    await getWorkspaceContext();
+  const context = await getNetworkContext();
+  const scope = toScope(context);
 
-  const { data: contact, error: contactError } = await supabase
-    .from("contacts")
-    .select("*")
-    .eq("id", id)
-    .eq("workspace_id", workspaceId)
-    .maybeSingle();
+  let contact = null;
+  try {
+    contact = await getContact(scope, id);
+  } catch {
+    contact = null;
+  }
 
-  if (contactError || !contact) notFound();
+  if (!contact) notFound();
 
-  const { data: activities, error: activitiesError } = await supabase
-    .from("activities")
-    .select("id, type, subject, body, occurred_at, created_at")
-    .eq("workspace_id", workspaceId)
-    .eq("contact_id", id)
-    .order("occurred_at", { ascending: false })
-    .limit(50);
+  let activities: ActivityView[] = [];
+  let activitiesError = false;
+  try {
+    activities = await listActivities(scope, { contactId: id });
+  } catch {
+    activitiesError = true;
+  }
 
   const deleteAction = deleteContactAction.bind(null, id);
   const addActivityAction = createContactActivityAction.bind(null, id);
@@ -97,11 +94,12 @@ export default async function ContactDetailPage({
               FICHA DE CONTACTO
             </p>
             <h1 className="mt-2 text-2xl font-semibold">
-              {contact.first_name} {contact.last_name ?? ""}
+              {contact.fullName}
             </h1>
             <p className="nexo-muted mt-1 text-sm">
               {contact.company ?? "Empresa no indicada"} ·{" "}
-              {statusLabels[contact.status] ?? contact.status}
+              {contactStatusLabel(contact.status)} ·{" "}
+              {verticalLabel(contact.vertical)}
             </p>
           </div>
 
@@ -113,9 +111,7 @@ export default async function ContactDetailPage({
             >
               Editar
             </Link>
-            {canManageWorkspace && (
-              <DeleteContactButton action={deleteAction} />
-            )}
+            <DeleteContactButton action={deleteAction} />
           </div>
         </header>
 
@@ -145,7 +141,7 @@ export default async function ContactDetailPage({
           </p>
         )}
 
-        {query.error === "forbidden" && (
+        {query.error === "notfound" && (
           <p
             className="mt-5 rounded-lg border px-4 py-3 text-sm"
             style={{
@@ -154,37 +150,22 @@ export default async function ContactDetailPage({
               borderColor: "var(--line)",
             }}
           >
-            Tu rol no permite eliminar contactos. Solicita esta operación a un administrador del espacio.
+            El contacto ya no está en tu cartera. Es posible que se haya eliminado.
           </p>
         )}
 
-        {query.error === "pending" && (
+        {query.error && query.error !== "notfound" && (
           <p
             className="mt-5 rounded-lg border px-4 py-3 text-sm"
             style={{
-              color: "var(--warning)",
-              backgroundColor: "var(--warning-soft)",
+              color: "var(--danger)",
+              backgroundColor: "var(--danger-soft)",
               borderColor: "var(--line)",
             }}
           >
-            Este contacto tiene oportunidades pendientes. Ciérralas como ganadas o perdidas antes de eliminarlo. El historial de oportunidades cerradas, actividades y tareas se conservará al eliminar el contacto.
+            No se pudo eliminar el contacto.
           </p>
         )}
-
-        {query.error &&
-          query.error !== "pending" &&
-          query.error !== "forbidden" && (
-            <p
-              className="mt-5 rounded-lg border px-4 py-3 text-sm"
-              style={{
-                color: "var(--danger)",
-                backgroundColor: "var(--danger-soft)",
-                borderColor: "var(--line)",
-              }}
-            >
-              No se pudo eliminar el contacto.
-            </p>
-          )}
 
         {query.activityError && (
           <p
@@ -207,11 +188,15 @@ export default async function ContactDetailPage({
             { label: "Origen", value: contact.source },
             {
               label: "Estado",
-              value: statusLabels[contact.status] ?? contact.status,
+              value: contactStatusLabel(contact.status),
+            },
+            {
+              label: "Vertical",
+              value: verticalLabel(contact.vertical),
             },
             {
               label: "Fecha de alta",
-              value: <LocalDate value={contact.created_at} />,
+              value: <LocalDate value={contact.createdAt} />,
             },
           ].map(({ label, value }) => (
             <article
@@ -229,6 +214,42 @@ export default async function ContactDetailPage({
               </p>
             </article>
           ))}
+        </section>
+
+        <section className="nexo-card mt-4 rounded-xl p-5">
+          <h2 className="text-sm font-semibold">
+            Datos personales
+          </h2>
+
+          <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            {[
+              {
+                label: "Finalidad del tratamiento",
+                value: contact.purpose,
+              },
+              {
+                label: "Base legal",
+                value: contact.legalBasis,
+              },
+              {
+                label: "Consentimiento",
+                value: contact.consentAt ? (
+                  <LocalDateTime value={contact.consentAt} />
+                ) : null,
+              },
+              {
+                label: "No contactar",
+                value: contact.doNotContact ? "Sí" : "No",
+              },
+            ].map(({ label, value }) => (
+              <div key={label}>
+                <p className={fieldLabel} style={mutedStyle}>
+                  {label}
+                </p>
+                <p className="mt-2 break-words text-sm">{value || "—"}</p>
+              </div>
+            ))}
+          </div>
         </section>
 
         {contact.notes && (
@@ -251,7 +272,7 @@ export default async function ContactDetailPage({
               Actividad comercial
             </h2>
             <p className="nexo-muted mt-1 text-sm">
-              Historial de llamadas, emails, reuniones y notas.
+              Historial de llamadas, emails, reuniones, tareas y notas.
             </p>
 
             {activitiesError ? (
@@ -265,7 +286,7 @@ export default async function ContactDetailPage({
               >
                 No se pudo cargar el historial.
               </p>
-            ) : activities?.length ? (
+            ) : activities.length ? (
               <div className="mt-4 space-y-3">
                 {activities.map((activity) => (
                   <article
@@ -282,18 +303,24 @@ export default async function ContactDetailPage({
                       <time
                         className="nexo-muted text-xs"
                       >
-                        <LocalDateTime value={activity.occurred_at} />
+                        <LocalDateTime
+                          value={
+                            activity.completedAt ??
+                            activity.scheduledAt ??
+                            activity.createdAt
+                          }
+                        />
                       </time>
                     </div>
                     <h3 className="mt-2 text-sm font-medium">
                       {activity.subject}
                     </h3>
-                    {activity.body && (
+                    {activity.description && (
                       <p
                         className="mt-2 whitespace-pre-wrap text-sm leading-6"
                         style={mutedStyle}
                       >
-                        {activity.body}
+                        {activity.description}
                       </p>
                     )}
                   </article>
@@ -334,6 +361,7 @@ export default async function ContactDetailPage({
                   <option value="call">Llamada</option>
                   <option value="email">Email</option>
                   <option value="meeting">Reunión</option>
+                  <option value="task">Tarea</option>
                   <option value="note">Nota</option>
                   <option value="other">Otro</option>
                 </select>
@@ -353,7 +381,7 @@ export default async function ContactDetailPage({
               <label className="block text-sm">
                 Detalle
                 <textarea
-                  name="body"
+                  name="description"
                   rows={4}
                   maxLength={5000}
                   className="nexo-field mt-1 w-full rounded-lg px-3 py-2.5 text-sm"

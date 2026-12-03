@@ -1,0 +1,18 @@
+▲ Next.js 16.4.5 (Turbopack)
+- Local:         http://localhost:3111
+- Network:       http://192.168.0.67:3111
+- Environments: .env.local
+✓ Ready in 985ms
+✓ Running next.config.ts took 67ms
+
+ GET / 307 in 3.5s (next.js: 3.1s, proxy.ts: 145ms, application-code: 216ms)
+ GET /dashboard 307 in 593ms (next.js: 511ms, proxy.ts: 9ms, application-code: 72ms)
+ GET /opportunities 307 in 507ms (next.js: 404ms, proxy.ts: 12ms, application-code: 91ms)
+ GET /opportunities/new 307 in 714ms (next.js: 617ms, proxy.ts: 13ms, application-code: 84ms)
+ GET /opportunities/00000000-0000-0000-0000-000000000000 307 in 1279ms (next.js: 1199ms, proxy.ts: 8ms, application-code: 72ms)
+ GET /opportunities 307 in 73ms (next.js: 14ms, proxy.ts: 7ms, application-code: 52ms)
+ GET /opportunities 307 in 121ms (next.js: 52ms, proxy.ts: 8ms, application-code: 60ms)
+ GET / 307 in 117ms (next.js: 38ms, proxy.ts: 9ms, application-code: 69ms)
+ GET /opportunities 307 in 74ms (next.js: 11ms, proxy.ts: 6ms, application-code: 57ms)
+ GET / 307 in 83ms (next.js: 10ms, proxy.ts: 6ms, application-code: 68ms)
+[?25h

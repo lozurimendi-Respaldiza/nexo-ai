@@ -2,19 +2,15 @@
 import { AppNavigation } from "@/components/app-navigation";
 import { LocalDateTime } from "@/components/local-date-time";
 import Link from "next/link";
-import { getWorkspaceContext } from "@/lib/workspace-context";
+import { getNetworkContext, toScope } from "@/lib/network/context";
+import { listLeads, listStages } from "@/lib/network/repository";
+import {
+  SERVICE_VERTICALS,
+  verticalLabel,
+  type ServiceVertical,
+} from "@/lib/network/verticals";
 
 export const dynamic = "force-dynamic";
-
-const stages = [
-  ["new", "Nuevo"],
-  ["contacted", "Contactado"],
-  ["qualified", "Cualificado"],
-  ["proposal", "Propuesta"],
-  ["negotiation", "Negociación"],
-  ["won", "Ganado"],
-  ["lost", "Perdido"],
-] as const;
 
 const money = (amount: number, currency = "EUR") =>
   new Intl.NumberFormat("es-ES", { style: "currency", currency }).format(
@@ -24,50 +20,47 @@ const money = (amount: number, currency = "EUR") =>
 export default async function OpportunitiesPage({
   searchParams,
 }: {
-  searchParams: Promise<{ saved?: string }>;
+  searchParams: Promise<{ saved?: string; vertical?: string }>;
 }) {
   const params = await searchParams;
-  const { supabase, workspaceId, role } = await getWorkspaceContext();
-  const db = supabase;
+  const context = await getNetworkContext();
+  const scope = toScope(context);
 
-  const { data: opportunities, error } = await db
-    .from("opportunities")
-    .select(
-      "id,title,value,currency,stage,probability,expected_close_date,next_action_at,created_at,contact_id"
-    )
-    .eq("workspace_id", workspaceId)
-    .order("updated_at", { ascending: false })
-    .limit(200);
+  const selectedVertical = SERVICE_VERTICALS.includes(
+    params.vertical as ServiceVertical
+  )
+    ? (params.vertical as ServiceVertical)
+    : null;
 
-  const { data: contacts } = await db
-    .from("contacts")
-    .select("id,first_name,last_name,company")
-    .eq("workspace_id", workspaceId);
+  const [allStages, leads] = await Promise.all([
+    listStages(scope),
+    listLeads(scope, selectedVertical ? { vertical: selectedVertical } : {}),
+  ]);
 
-  const contactMap = new Map<string, string>(
-    (contacts ?? []).map(
-      (c): [string, string] => [
-        String(c.id),
-        [c.first_name, c.last_name].filter(Boolean).join(" ") ||
-          String(c.company || "Contacto"),
-      ]
-    )
+  // El pipeline se construye con las etapas reales del servidor, agrupadas
+  // por vertical y ordenadas por posicion. Se incluyen tambien los verticales
+  // que solo tienen leads, para no dejar oportunidades fuera del tablero.
+  const verticals = Array.from(
+    new Set([
+      ...allStages.map((stage) => stage.vertical),
+      ...leads.map((lead) => lead.vertical),
+    ])
+  ).filter((vertical): vertical is ServiceVertical =>
+    (SERVICE_VERTICALS as readonly string[]).includes(vertical)
   );
 
-  const rows = opportunities ?? [];
-  const active = rows.filter(
-    (o) => !["won", "lost"].includes(o.stage)
-  );
-  const total = active.reduce(
-    (sum, o) => sum + Number(o.value || 0),
-    0
-  );
+  const active = leads.filter((lead) => !lead.isWon && !lead.isLost);
+  const total = active.reduce((sum, lead) => sum + Number(lead.value || 0), 0);
   const weighted = active.reduce(
-    (sum, o) =>
-      sum +
-      (Number(o.value || 0) * Number(o.probability || 0)) / 100,
+    (sum, lead) =>
+      lead.score === null
+        ? sum
+        : sum + (Number(lead.value || 0) * Number(lead.score)) / 100,
     0
   );
+  const unscored = active.filter((lead) => lead.score === null).length;
+
+  const navRole = context.role;
 
   return (
     <main className="nexo-page px-5 py-8 sm:px-8">
@@ -135,7 +128,7 @@ export default async function OpportunitiesPage({
           </div>
         </header>
 
-        <AppNavigation role={role} />
+        <AppNavigation role={navRole} />
 
         {params.saved && (
           <p
@@ -161,10 +154,55 @@ export default async function OpportunitiesPage({
           <Metric label="Previsión ponderada" value={money(weighted)} />
         </section>
 
-        {error && (
+        <p className="nexo-muted mt-3 text-xs">
+          {unscored === 0
+            ? "La previsión ponderada usa la puntuación de cualificación de cada oportunidad activa."
+            : `La previsión ponderada solo incluye las ${active.length - unscored} oportunidades activas con puntuación de cualificación. Las ${unscored} restantes no tienen puntuación y quedan fuera del cálculo.`}
+        </p>
+
+        <nav
+          aria-label="Filtro por vertical"
+          className="mt-6 flex flex-wrap items-center gap-2"
+        >
+          <Link
+            href="/opportunities"
+            className="rounded-lg border px-3 py-2 text-sm font-medium transition-colors"
+            style={{
+              borderColor: selectedVertical ? "var(--line)" : "var(--accent)",
+              backgroundColor: selectedVertical
+                ? "var(--surface-secondary)"
+                : "var(--accent-soft)",
+              color: selectedVertical ? "var(--muted)" : "var(--ink)",
+            }}
+          >
+            Todos los verticales
+          </Link>
+
+          {verticals.map((vertical) => {
+            const activeFilter = selectedVertical === vertical;
+            return (
+              <Link
+                key={vertical}
+                href={`/opportunities?vertical=${vertical}`}
+                className="rounded-lg border px-3 py-2 text-sm font-medium transition-colors"
+                style={{
+                  borderColor: activeFilter ? "var(--accent)" : "var(--line)",
+                  backgroundColor: activeFilter
+                    ? "var(--accent-soft)"
+                    : "var(--surface-secondary)",
+                  color: activeFilter ? "var(--ink)" : "var(--muted)",
+                }}
+              >
+                {verticalLabel(vertical)}
+              </Link>
+            );
+          })}
+        </nav>
+
+        {verticals.length === 0 && (
           <p
             role="alert"
-            className="mt-5 rounded-lg border p-3 text-sm"
+            className="mt-6 rounded-lg border p-3 text-sm"
             style={{
               borderColor: "var(--danger)",
               backgroundColor: "var(--danger-soft)",
@@ -175,101 +213,141 @@ export default async function OpportunitiesPage({
           </p>
         )}
 
-        <section className="mt-8 grid gap-4 xl:grid-cols-3">
-          {stages.map(([stage, label]) => {
-            const items = rows.filter(
-              (o) => o.stage === stage
-            );
-            const subtotal = items.reduce(
-              (sum, o) => sum + Number(o.value || 0),
-              0
-            );
+        {verticals.map((vertical) => {
+          const stages = allStages
+            .filter((stage) => stage.vertical === vertical)
+            .sort((a, b) => a.position - b.position);
+          const verticalLeads = leads.filter(
+            (lead) => lead.vertical === vertical
+          );
 
-            return (
-              <div
-                key={stage}
-                className="nexo-card min-w-0 rounded-xl p-4"
-              >
-                <div className="mb-4 flex items-center justify-between gap-2">
-                  <h2 className="font-semibold">{label}</h2>
+          if (stages.length === 0 && verticalLeads.length === 0) return null;
 
-                  <span
-                    className="rounded-full border px-2.5 py-1 text-xs"
-                    style={{
-                      borderColor: "var(--line)",
-                      backgroundColor: "var(--surface-secondary)",
-                      color: "var(--muted)",
-                    }}
-                  >
-                    {items.length}
-                  </span>
-                </div>
+          const knownStageIds = new Set(stages.map((stage) => stage.id));
+          const orphanLeads = verticalLeads.filter(
+            (lead) => !knownStageIds.has(lead.stageId)
+          );
 
-                <p className="nexo-muted mb-3 text-xs">
-                  {money(subtotal)}
-                </p>
+          const columns = [
+            ...stages.map((stage) => ({
+              id: stage.id,
+              name: stage.name,
+              items: verticalLeads.filter((lead) => lead.stageId === stage.id),
+            })),
+            ...(orphanLeads.length > 0
+              ? [
+                  {
+                    id: `sin-etapa-${vertical}`,
+                    name: "Sin etapa",
+                    items: orphanLeads,
+                  },
+                ]
+              : []),
+          ];
 
-                <div className="space-y-3">
-                  {items.map((o) => (
-                    <Link
-                      key={o.id}
-                      href={`/opportunities/${o.id}`}
-                      className="block rounded-lg border p-3 transition-colors"
-                      style={{
-                        borderColor: "var(--line)",
-                        backgroundColor: "var(--surface-secondary)",
-                      }}
+          return (
+            <section key={vertical} className="mt-8">
+              <h2 className="text-lg font-semibold">
+                {verticalLabel(vertical)}
+              </h2>
+
+              <p className="nexo-muted mt-1 text-xs">
+                {verticalLeads.length} oportunidades en este vertical.
+              </p>
+
+              <div className="mt-4 grid gap-4 xl:grid-cols-3">
+                {columns.map((column) => {
+                  const items = column.items;
+                  const subtotal = items.reduce(
+                    (sum, lead) => sum + Number(lead.value || 0),
+                    0
+                  );
+
+                  return (
+                    <div
+                      key={column.id}
+                      className="nexo-card min-w-0 rounded-xl p-4"
                     >
-                      <p className="font-medium">{o.title}</p>
+                      <div className="mb-4 flex items-center justify-between gap-2">
+                        <h3 className="font-semibold">{column.name}</h3>
 
-                      <p className="nexo-muted mt-1 text-xs">
-                        {o.contact_id
-                          ? contactMap.get(o.contact_id) ?? "Sin contacto vinculado"
-                          : "Sin contacto vinculado"}
-                      </p>
-
-                      <div className="mt-3 flex items-center justify-between text-sm">
-                        <span className="font-semibold">
-                          {money(
-                            Number(o.value),
-                            o.currency || "EUR"
-                          )}
-                        </span>
-
-                        <span className="nexo-muted text-xs">
-                          {o.probability}%
+                        <span
+                          className="rounded-full border px-2.5 py-1 text-xs"
+                          style={{
+                            borderColor: "var(--line)",
+                            backgroundColor: "var(--surface-secondary)",
+                            color: "var(--muted)",
+                          }}
+                        >
+                          {items.length}
                         </span>
                       </div>
 
-                      {o.next_action_at && (
-                        <p className="nexo-muted mt-2 text-xs">
-                          Próxima acción:{" "}
-                          <LocalDateTime value={o.next_action_at} />
-                        </p>
-                      )}
-                    </Link>
-                  ))}
+                      <p className="nexo-muted mb-3 text-xs">
+                        {money(subtotal)}
+                      </p>
 
-                  {items.length === 0 && (
-                    <p
-                      className="rounded-lg border border-dashed p-4 text-center text-xs"
-                      style={{
-                        borderColor: "var(--line)",
-                        color: "var(--muted)",
-                      }}
-                    >
-                      Sin oportunidades
-                    </p>
-                  )}
-                </div>
+                      <div className="space-y-3">
+                        {items.map((lead) => (
+                          <Link
+                            key={lead.id}
+                            href={`/opportunities/${lead.id}`}
+                            className="block rounded-lg border p-3 transition-colors"
+                            style={{
+                              borderColor: "var(--line)",
+                              backgroundColor: "var(--surface-secondary)",
+                            }}
+                          >
+                            <p className="font-medium">{lead.title}</p>
+
+                            <p className="nexo-muted mt-1 text-xs">
+                              {lead.contactName ?? "Sin contacto vinculado"}
+                            </p>
+
+                            <div className="mt-3 flex items-center justify-between text-sm">
+                              <span className="font-semibold">
+                                {money(lead.value, lead.currency)}
+                              </span>
+
+                              <span className="nexo-muted text-xs">
+                                {lead.score === null
+                                  ? "Sin puntuación"
+                                  : `${lead.score}%`}
+                              </span>
+                            </div>
+
+                            {lead.nextActionAt && (
+                              <p className="nexo-muted mt-2 text-xs">
+                                Próxima acción:{" "}
+                                <LocalDateTime value={lead.nextActionAt} />
+                              </p>
+                            )}
+                          </Link>
+                        ))}
+
+                        {items.length === 0 && (
+                          <p
+                            className="rounded-lg border border-dashed p-4 text-center text-xs"
+                            style={{
+                              borderColor: "var(--line)",
+                              color: "var(--muted)",
+                            }}
+                          >
+                            Sin oportunidades
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
-            );
-          })}
-        </section>
+            </section>
+          );
+        })}
 
         <p className="nexo-muted mt-6 text-xs">
-          Se muestran hasta 200 oportunidades. Los datos se consultan desde el
-          espacio de trabajo autenticado.
+          Se muestran hasta 200 oportunidades de la cartera propia. Los datos
+          se consultan desde el nodo de socio autenticado.
         </p>
       </div>
     </main>

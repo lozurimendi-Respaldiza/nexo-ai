@@ -16,6 +16,9 @@ MIGRATIONS = [
     "20261203120000_rls_policies.sql",
     "20261203130000_seed_owner_and_stages.sql",
     "20261203140000_fix_metric_suppression_constraint.sql",
+    "20261203150000_app_entities.sql",
+    "20261203160000_bootstrap_network.sql",
+    "20261203170000_partner_invitations.sql",
 ]
 
 HEADER = """-- ===========================================================================

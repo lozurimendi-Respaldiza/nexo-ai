@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useMemo, useState, useTransition } from "react";
@@ -7,13 +6,14 @@ import { useRouter } from "next/navigation";
 import { importContactsAction } from "./import-actions";
 
 type Field =
-  | "first_name"
+  | "full_name"
   | "last_name"
   | "email"
   | "phone"
   | "company"
   | "source"
   | "status"
+  | "vertical"
   | "notes";
 
 type ParsedCsv = { headers: string[]; rows: string[][] };
@@ -29,13 +29,14 @@ type ImportResult =
   | { ok: false; error: string };
 
 const FIELD_LABELS: Record<Field, string> = {
-  first_name: "Nombre (obligatorio)",
-  last_name: "Apellidos",
+  full_name: "Nombre completo (obligatorio)",
+  last_name: "Apellidos (se anexan al nombre)",
   email: "Email",
   phone: "Teléfono",
   company: "Empresa",
   source: "Origen",
   status: "Estado",
+  vertical: "Vertical",
   notes: "Notas",
 };
 
@@ -138,8 +139,19 @@ function guessField(header: string): Field | "" {
     .replace(/[\u0300-\u036f]/g, "")
     .replace(/[^a-z0-9]/g, "");
 
-  if (["nombre", "firstname", "first_name", "name"].includes(value)) {
-    return "first_name";
+  if (
+    [
+      "nombrecompleto",
+      "fullname",
+      "full_name",
+      "nombre",
+      "name",
+      "contacto",
+      "contactname",
+      "cliente",
+    ].includes(value)
+  ) {
+    return "full_name";
   }
   if (
     ["apellidos", "apellido", "lastname", "last_name", "surname"].includes(
@@ -161,6 +173,7 @@ function guessField(header: string): Field | "" {
     return "source";
   }
   if (["estado", "status"].includes(value)) return "status";
+  if (["vertical", "servicio", "segmento"].includes(value)) return "vertical";
   if (["notas", "notes", "observaciones"].includes(value)) return "notes";
 
   return "";
@@ -193,12 +206,22 @@ export function ImportContactsClient() {
         if (index >= 0) record[field] = values[index] ?? "";
       }
 
-      return record;
+      // El modelo actual guarda un único nombre completo: se compone con los
+      // apellidos cuando el CSV los trae en una columna aparte.
+      const fullName = [record.full_name, record.last_name]
+        .filter((part) => part && part.trim() !== "")
+        .join(" ")
+        .trim();
+
+      const composed: Record<string, string> = { ...record };
+      composed.full_name = fullName;
+
+      return composed;
     });
   }, [parsed, mapping]);
 
   const validPreviewCount = mappedRows.filter(
-    (row) => (row.first_name ?? "").trim() !== ""
+    (row) => (row.full_name ?? "").trim() !== ""
   ).length;
 
   async function handleFile(file?: File) {
@@ -250,8 +273,8 @@ export function ImportContactsClient() {
   }
 
   function submitImport() {
-    if (!parsed || !mapping.first_name) {
-      setError("Asigna una columna al campo Nombre antes de continuar.");
+    if (!parsed || !mapping.full_name) {
+      setError("Asigna una columna al campo Nombre completo antes de continuar.");
       return;
     }
 
@@ -372,7 +395,7 @@ export function ImportContactsClient() {
                       style={{ borderColor: "var(--line)" }}
                     >
                       <td className="px-3 py-3">
-                        {row.first_name || (
+                        {row.full_name || (
                           <span style={{ color: "var(--danger)" }}>
                             Falta nombre
                           </span>
@@ -405,7 +428,7 @@ export function ImportContactsClient() {
               type="button"
               onClick={submitImport}
               disabled={
-                isPending || !mapping.first_name || validPreviewCount === 0
+                isPending || !mapping.full_name || validPreviewCount === 0
               }
               className="rounded-lg px-5 py-3 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50"
               style={{
@@ -483,7 +506,7 @@ export function ImportContactsClient() {
       )}
 
       <p className="nexo-muted text-xs leading-5">
-        La importación se limita al espacio de trabajo de tu sesión. Los
+        La importación se limita a la cartera de tu nodo de socio. Los
         duplicados se detectan por email o teléfono coincidente; no se fusionan
         ni sobrescriben contactos existentes. Las filas sin nombre o con email
         no válido se omiten.

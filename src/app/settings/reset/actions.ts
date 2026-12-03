@@ -2,9 +2,10 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { getWorkspaceContext } from "@/lib/workspace-context";
+import { getNetworkContext, toScope } from "@/lib/network/context";
+import { resetOwnPortfolio } from "@/lib/network/repository";
 
-export async function resetWorkspaceAction(formData: FormData) {
+export async function resetPortfolioAction(formData: FormData) {
   const confirmation = String(formData.get("confirmation") ?? "");
   const acknowledged = String(formData.get("acknowledged") ?? "");
 
@@ -12,18 +13,19 @@ export async function resetWorkspaceAction(formData: FormData) {
     redirect("/settings/reset?error=confirmation");
   }
 
-  const { supabase, workspaceId, role } = await getWorkspaceContext();
+  const context = await getNetworkContext();
 
-  if (role !== "owner") {
+  if (!context.isNetworkOwner) {
     redirect("/dashboard?error=forbidden");
   }
 
-  const { error } = await supabase.rpc("reset_workspace_data", {
-    p_workspace_id: workspaceId,
-  });
-
-  if (error) {
-    console.error("Error al restablecer el espacio de trabajo:", error.message);
+  try {
+    await resetOwnPortfolio(toScope(context));
+  } catch (error) {
+    console.error(
+      "Error al restablecer la cartera:",
+      error instanceof Error ? error.message : error,
+    );
     redirect("/settings/reset?error=operation");
   }
 
@@ -31,6 +33,7 @@ export async function resetWorkspaceAction(formData: FormData) {
   revalidatePath("/contacts");
   revalidatePath("/opportunities");
   revalidatePath("/activity");
+  revalidatePath("/calendar");
   revalidatePath("/next-best-action");
   revalidatePath("/nba-analytics");
   revalidatePath("/settings/members");

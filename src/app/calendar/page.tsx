@@ -1,5 +1,11 @@
 import { AppNavigation } from "@/components/app-navigation";
-import { getWorkspaceContext } from "@/lib/workspace-context";
+import { getNetworkContext, toScope } from "@/lib/network/context";
+import {
+  listCalendarEvents,
+  listContacts,
+  listLeads,
+  type CalendarEventView,
+} from "@/lib/network/repository";
 import CalendarClient from "./calendar-client";
 
 export const dynamic = "force-dynamic";
@@ -17,48 +23,41 @@ export default async function CalendarPage({
 }: PageProps) {
   const params = await searchParams;
 
-  const {
-    supabase,
-    user,
-    workspaceId,
-    role,
-  } = await getWorkspaceContext();
+  const context = await getNetworkContext();
+  const scope = toScope(context);
 
-  const db = supabase;
+  let events: CalendarEventView[] = [];
+  let contacts: { id: string; fullName: string; company: string | null }[] = [];
+  let leads: { id: string; title: string; nextActionAt: string | null }[] = [];
+  let loadError = false;
 
-  const [
-    eventsResult,
-    contactsResult,
-    opportunitiesResult,
-  ] = await Promise.all([
-    db
-      .from("calendar_events")
-      .select(
-        "id,title,description,starts_at,ends_at,contact_id,opportunity_id,created_by"
-      )
-      .eq("workspace_id", workspaceId)
-      .order("starts_at", { ascending: true })
-      .limit(1000),
+  try {
+    const [eventList, contactList, leadList] = await Promise.all([
+      listCalendarEvents(scope),
+      listContacts(scope),
+      listLeads(scope),
+    ]);
 
-    db
-      .from("contacts")
-      .select("id,first_name,last_name,company")
-      .eq("workspace_id", workspaceId)
-      .order("first_name", { ascending: true })
-      .limit(500),
-
-    db
-      .from("opportunities")
-      .select("id,title,next_action_at")
-      .eq("workspace_id", workspaceId)
-      .order("created_at", { ascending: false })
-      .limit(500),
-  ]);
-
+    events = eventList;
+    contacts = contactList.map((contact) => ({
+      id: contact.id,
+      fullName: contact.fullName,
+      company: contact.company,
+    }));
+    leads = leadList.map((lead) => ({
+      id: lead.id,
+      title: lead.title,
+      nextActionAt: lead.nextActionAt,
+    }));
+  } catch {
+    loadError = true;
+  }
 
   return (
     <main className="nexo-page mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
-      <AppNavigation role={role} />
+      <AppNavigation
+        role={context.role}
+      />
 
       <header className="mb-6">
         <p
@@ -83,7 +82,7 @@ export default async function CalendarPage({
         </p>
       </header>
 
-      {eventsResult.error && (
+      {loadError && (
         <div
           className="mb-5 rounded-lg border px-4 py-3 text-sm"
           style={{
@@ -97,10 +96,9 @@ export default async function CalendarPage({
       )}
 
       <CalendarClient
-        events={eventsResult.data ?? []}
-        contacts={contactsResult.data ?? []}
-        opportunities={opportunitiesResult.data ?? []}
-        currentUserId={user.id}
+        events={events}
+        contacts={contacts}
+        leads={leads}
         error={params.error}
         saved={params.saved === "1"}
         deleted={params.deleted === "1"}

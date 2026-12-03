@@ -2,24 +2,26 @@
 import Link from "next/link";
 import { createContactAction } from "@/app/contacts/actions";
 import { ContactForm } from "@/app/contacts/contact-form";
-import { getWorkspaceContext } from "@/lib/workspace-context";
+import { getNetworkContext } from "@/lib/network/context";
 
 type NewContactPageProps = {
   searchParams: Promise<{ error?: string }>;
 };
 
 const errors: Record<string, string> = {
-  first_name: "El nombre es obligatorio y no puede superar 100 caracteres.",
+  full_name:
+    "El nombre completo es obligatorio y no puede superar 100 caracteres.",
   fields: "Revisa los campos introducidos.",
   email: "Introduce una dirección de email válida.",
   status: "El estado seleccionado no es válido.",
+  vertical: "El vertical seleccionado no es válido.",
   save: "No se pudo guardar el contacto. Comprueba los datos e inténtalo de nuevo.",
 };
 
 export default async function NewContactPage({
   searchParams,
 }: NewContactPageProps) {
-  await getWorkspaceContext();
+  await getNetworkContext();
   const { error } = await searchParams;
 
   return (
@@ -38,7 +40,7 @@ export default async function NewContactPage({
         </h1>
 
         <p className="nexo-muted mt-2 text-sm">
-          Registra una persona o empresa en la cartera de tu espacio de trabajo.
+          Registra una persona o empresa en la cartera de tu nodo de socio.
         </p>
 
         {error && (

@@ -1,32 +1,64 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { getWorkspaceContext } from "@/lib/workspace-context";
-
-type ContactStatus = "new" | "contacted" | "qualified" | "inactive";
+import { getNetworkContext, toScope } from "@/lib/network/context";
+import { createContact, listContacts } from "@/lib/network/repository";
+import { CONTACT_STATUSES, SERVICE_VERTICALS } from "@/lib/network/verticals";
 
 const MAX_ROWS = 500;
 
 type ImportRow = {
-  first_name?: unknown;
+  full_name?: unknown;
   last_name?: unknown;
   email?: unknown;
   phone?: unknown;
   company?: unknown;
   source?: unknown;
   status?: unknown;
+  vertical?: unknown;
   notes?: unknown;
 };
 
 type CleanContact = {
-  first_name: string;
-  last_name: string | null;
+  fullName: string;
   email: string | null;
   phone: string | null;
   company: string | null;
   source: string | null;
-  status: ContactStatus;
+  status: string;
+  vertical: string;
   notes: string | null;
+};
+
+const statusAliases: Record<string, string> = {
+  nuevo: "lead",
+  new: "lead",
+  lead: "lead",
+  contactado: "prospect",
+  contacted: "prospect",
+  prospecto: "prospect",
+  prospect: "prospect",
+  cualificado: "customer",
+  qualified: "customer",
+  cliente: "customer",
+  customer: "customer",
+  inactivo: "inactive",
+  inactive: "inactive",
+};
+
+const verticalAliases: Record<string, string> = {
+  energia: "energy",
+  energy: "energy",
+  seguros: "insurance",
+  seguro: "insurance",
+  aseguranzas: "insurance",
+  insurance: "insurance",
+  seguridad: "security",
+  security: "security",
+  general: "other",
+  otro: "other",
+  otros: "other",
+  other: "other",
 };
 
 function cleanText(value: unknown, max: number): string {
@@ -35,6 +67,22 @@ function cleanText(value: unknown, max: number): string {
 
 function normalizePhone(value: string): string {
   return value.replace(/[\s().-]/g, "");
+}
+
+function resolveStatus(value: string): string {
+  const mapped = statusAliases[value.toLowerCase()];
+  if (mapped && CONTACT_STATUSES.includes(mapped as (typeof CONTACT_STATUSES)[number])) {
+    return mapped;
+  }
+  return "lead";
+}
+
+function resolveVertical(value: string): string {
+  const mapped = verticalAliases[value.toLowerCase()];
+  if (mapped && SERVICE_VERTICALS.includes(mapped as (typeof SERVICE_VERTICALS)[number])) {
+    return mapped;
+  }
+  return "other";
 }
 
 export async function importContactsAction(input: unknown) {
@@ -51,28 +99,19 @@ export async function importContactsAction(input: unknown) {
       continue;
     }
     const item = candidate as ImportRow;
-    const first_name = cleanText(item.first_name, 100);
-    const last_name = cleanText(item.last_name, 100) || null;
+    // Nombre completo: el modelo actual no separa nombre y apellidos.
+    const fullName =
+      cleanText(item.full_name, 100) || cleanText(item.last_name, 100);
     const emailValue = cleanText(item.email, 254).toLowerCase();
     const phone = cleanText(item.phone, 40) || null;
     const company = cleanText(item.company, 160) || null;
     const source = cleanText(item.source, 100) || null;
     const notes = cleanText(item.notes, 5000) || null;
-    const statusValue = cleanText(item.status, 30).toLowerCase();
-    const statusAliases: Record<string, ContactStatus> = {
-      nuevo: "new",
-      new: "new",
-      contactado: "contacted",
-      contacted: "contacted",
-      cualificado: "qualified",
-      qualified: "qualified",
-      inactivo: "inactive",
-      inactive: "inactive",
-    };
-    const status = statusAliases[statusValue] ?? "new";
+    const status = resolveStatus(cleanText(item.status, 30));
+    const vertical = resolveVertical(cleanText(item.vertical, 30));
 
     if (
-      !first_name ||
+      !fullName ||
       (emailValue !== "" && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailValue))
     ) {
       invalid += 1;
@@ -80,13 +119,13 @@ export async function importContactsAction(input: unknown) {
     }
 
     valid.push({
-      first_name,
-      last_name,
+      fullName,
       email: emailValue || null,
       phone,
       company,
       source,
       status,
+      vertical,
       notes,
     });
   }
@@ -95,42 +134,21 @@ export async function importContactsAction(input: unknown) {
     return { ok: true as const, imported: 0, duplicates: 0, invalid, total: input.length };
   }
 
-  const { supabase, user, workspaceId } = await getWorkspaceContext();
+  const context = await getNetworkContext();
+  const scope = toScope(context);
 
-  const emailValues = [...new Set(valid.flatMap((row) => row.email ? [row.email] : []))];
-  const phoneValues = [...new Set(valid.flatMap((row) => row.phone ? [row.phone] : []))];
-
+  // Los duplicados se comparan contra la cartera del propio nodo de socio.
   const existingEmails = new Set<string>();
   const existingPhones = new Set<string>();
 
-  for (let index = 0; index < emailValues.length; index += 100) {
-    const batch = emailValues.slice(index, index + 100);
-    const { data, error } = await supabase
-      .from("contacts")
-      .select("email")
-      .eq("workspace_id", workspaceId)
-      .in("email", batch);
-    if (error) {
-      return { ok: false as const, error: "No se pudieron comprobar los duplicados. No se ha importado ningún contacto." };
+  try {
+    const existing = await listContacts(scope);
+    for (const contact of existing) {
+      if (contact.email) existingEmails.add(contact.email.toLowerCase());
+      if (contact.phone) existingPhones.add(normalizePhone(contact.phone));
     }
-    for (const row of data ?? []) {
-      if (row.email) existingEmails.add(row.email.toLowerCase());
-    }
-  }
-
-  for (let index = 0; index < phoneValues.length; index += 100) {
-    const batch = phoneValues.slice(index, index + 100);
-    const { data, error } = await supabase
-      .from("contacts")
-      .select("phone")
-      .eq("workspace_id", workspaceId)
-      .in("phone", batch);
-    if (error) {
-      return { ok: false as const, error: "No se pudieron comprobar los duplicados. No se ha importado ningún contacto." };
-    }
-    for (const row of data ?? []) {
-      if (row.phone) existingPhones.add(row.phone);
-    }
+  } catch {
+    return { ok: false as const, error: "No se pudieron comprobar los duplicados. No se ha importado ningún contacto." };
   }
 
   const seenEmails = new Set<string>();
@@ -143,8 +161,7 @@ export async function importContactsAction(input: unknown) {
     const phoneKey = row.phone ? normalizePhone(row.phone) : "";
     const duplicate =
       (emailKey !== "" && (existingEmails.has(emailKey) || seenEmails.has(emailKey))) ||
-      (phoneKey !== "" && seenPhones.has(phoneKey)) ||
-      (row.phone !== null && existingPhones.has(row.phone));
+      (phoneKey !== "" && (existingPhones.has(phoneKey) || seenPhones.has(phoneKey)));
 
     if (duplicate) {
       duplicates += 1;
@@ -156,17 +173,12 @@ export async function importContactsAction(input: unknown) {
     toInsert.push(row);
   }
 
-  if (toInsert.length > 0) {
-    const { error } = await supabase.from("contacts").insert(
-      toInsert.map((row) => ({
-        ...row,
-        workspace_id: workspaceId,
-        created_by: user.id,
-        owner_user_id: user.id,
-      }))
-    );
-
-    if (error) {
+  let imported = 0;
+  for (const row of toInsert) {
+    try {
+      await createContact(scope, row);
+      imported += 1;
+    } catch {
       return {
         ok: false as const,
         error: "Supabase no pudo guardar los contactos. No se ha confirmado la importación. Revisa los datos e inténtalo de nuevo.",
@@ -179,7 +191,7 @@ export async function importContactsAction(input: unknown) {
 
   return {
     ok: true as const,
-    imported: toInsert.length,
+    imported,
     duplicates,
     invalid,
     total: input.length,

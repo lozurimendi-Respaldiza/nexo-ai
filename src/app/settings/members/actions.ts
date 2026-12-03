@@ -2,8 +2,19 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { getWorkspaceContext } from "@/lib/workspace-context";
+import { getNetworkContext, toScope } from "@/lib/network/context";
+import {
+  invitePartner,
+  removePartner,
+  setPartnerStatus,
+} from "@/lib/network/repository";
 import { getSupabaseAdminClient } from "@/lib/supabase/admin";
+
+export type InviteActionState = {
+  status: "idle" | "success" | "error";
+  message?: string;
+  inviteUrl?: string;
+};
 
 function go(params: { success?: string; error?: string }): never {
   const query = new URLSearchParams();
@@ -15,24 +26,19 @@ function go(params: { success?: string; error?: string }): never {
 function normalizeEmail(value: string) {
   return value.trim().toLowerCase();
 }
+
 function getConfiguredAppOrigin(): string | null {
   const configuredUrl = process.env.APP_URL?.trim();
-
   if (!configuredUrl) return null;
 
   try {
     const url = new URL(configuredUrl);
     const isLocalhost =
-      url.hostname === "localhost" ||
-      url.hostname === "127.0.0.1";
+      url.hostname === "localhost" || url.hostname === "127.0.0.1";
 
-    if (
-      url.protocol !== "https:" &&
-      !(url.protocol === "http:" && isLocalhost)
-    ) {
+    if (url.protocol !== "https:" && !(url.protocol === "http:" && isLocalhost)) {
       return null;
     }
-
     if (url.username || url.password) return null;
 
     return url.origin;
@@ -41,296 +47,150 @@ function getConfiguredAppOrigin(): string | null {
   }
 }
 
-export type InviteActionState = {
-  status: "idle" | "success" | "error";
-  message?: string;
-  inviteUrl?: string;
-};
-
-export async function inviteMemberAction(
+/**
+ * Alta de un socio en la red.
+ *
+ * El alta se hace en dos pasos:
+ *   1. La RPC `invite_partner` autoriza el correo y crea el nodo de socio
+ *      pendiente de registro. Es la base de datos la que decide.
+ *   2. Si hay clave de servidor, se genera un enlace privado de registro para
+ *      enviárselo a la persona. Si no la hay, el socio puede registrarse por
+ *      su cuenta con el correo autorizado.
+ */
+export async function invitePartnerAction(
   _previousState: InviteActionState,
-  formData: FormData
+  formData: FormData,
 ): Promise<InviteActionState> {
-  const { supabase, user, workspaceId, role } = await getWorkspaceContext();
-  if (role !== "owner" && role !== "admin") {
-    return { status: "error", message: "No tienes permisos para gestionar miembros." };
+  const context = await getNetworkContext();
+
+  if (!context.isNetworkOwner) {
+    return {
+      status: "error",
+      message: "Solo el titular de la red puede dar de alta socios.",
+    };
   }
 
   const email = normalizeEmail(String(formData.get("email") ?? ""));
-  const requestedRole = String(formData.get("role") ?? "member");
+  const displayName = String(formData.get("display_name") ?? "").trim();
+
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
     return { status: "error", message: "Introduce una dirección de correo válida." };
   }
-  if (requestedRole !== "member" && requestedRole !== "admin") {
-    return { status: "error", message: "El rol seleccionado no es válido." };
-  }
-  if (role === "admin" && requestedRole !== "member") {
-    return { status: "error", message: "Los administradores solo pueden incorporar miembros." };
-  }
-
-  let admin: ReturnType<typeof getSupabaseAdminClient>;
-  try {
-    admin = getSupabaseAdminClient();
-  } catch {
-    return { status: "error", message: "Falta configurar SUPABASE_SECRET_KEY en el servidor. No la compartas por el chat." };
-  }
-
-  const { data: actorMembership, error: actorError } = await admin
-    .from("workspace_members")
-    .select("role")
-    .eq("workspace_id", workspaceId)
-    .eq("user_id", user.id)
-    .maybeSingle();
-  if (actorError || !actorMembership || (actorMembership.role !== "owner" && actorMembership.role !== "admin")) {
-    return { status: "error", message: "Tu permiso de gestión ha cambiado. Actualiza la página e inténtalo de nuevo." };
-  }
-  if (actorMembership.role === "admin" && requestedRole !== "member") {
-    return { status: "error", message: "Los administradores solo pueden incorporar miembros." };
-  }
-
-  const { data: pendingInvites, error: pendingInvitesError } = await admin
-    .from("workspace_invitations")
-    .select("id, expires_at")
-    .eq("workspace_id", workspaceId)
-    .eq("email", email)
-    .eq("status", "pending");
-  if (pendingInvitesError) {
-    return { status: "error", message: "No se pudo comprobar si ya existe una invitación pendiente." };
-  }
-
-  const now = Date.now();
-  for (const pendingInvite of pendingInvites ?? []) {
-    if (new Date(pendingInvite.expires_at).getTime() > now) {
-      return { status: "error", message: "Ya existe una invitación pendiente para este correo." };
-    }
-    const { error: expireError } = await admin
-      .from("workspace_invitations")
-      .update({ status: "expired" })
-      .eq("id", pendingInvite.id);
-    if (expireError) {
-      return { status: "error", message: "No se pudo cerrar una invitación caducada. Inténtalo de nuevo." };
-    }
-  }
-
-  const { data: usersData, error: usersError } = await admin.auth.admin.listUsers({ page: 1, perPage: 1000 });
-  if (usersError) return { status: "error", message: `No se pudo comprobar la cuenta: ${usersError.message}` };
-  const existingUser = usersData.users.find((item) => item.email?.toLowerCase() === email);
-
-  if (existingUser) {
-    const { data: memberships, error: membershipsError } = await admin
-      .from("workspace_members")
-      .select("workspace_id, role")
-      .eq("user_id", existingUser.id);
-    if (membershipsError) {
-      return { status: "error", message: "No se pudo comprobar la pertenencia de esa cuenta a otros espacios." };
-    }
-    if (memberships?.some((item) => item.workspace_id === workspaceId)) {
-      return { status: "error", message: "Esta cuenta ya pertenece a este espacio de trabajo." };
-    }
-    if (memberships && memberships.length > 0) {
-      return { status: "error", message: "Esta cuenta ya pertenece a otro espacio. La selección entre varios espacios todavía no está disponible." };
-    }
-
-
-if (existingUser.email_confirmed_at) {
-  const { data: result, error: rpcError } = await supabase.rpc(
-    "add_workspace_member",
-    {
-      p_workspace_id: workspaceId,
-      p_user_id: existingUser.id,
-      p_role: requestedRole,
-    }
-  );
-
-  if (rpcError) {
+  if (displayName.length < 2 || displayName.length > 160) {
     return {
       status: "error",
-      message: "No se pudo incorporar al usuario. Comprueba los permisos y la configuración de Supabase.",
+      message: "El nombre del socio debe tener entre 2 y 160 caracteres.",
     };
   }
 
-  if (result !== "added") {
-    const messages: Record<string, string> = {
-      already_member: "Esta cuenta ya pertenece a este espacio de trabajo.",
-      already_in_other_workspace: "Esta cuenta ya pertenece a otro espacio de trabajo.",
-      actor_not_authorized: "Tu permiso de gestión ha cambiado. Actualiza la página.",
-      admin_cannot_add_admin: "Los administradores solo pueden incorporar miembros.",
-      target_not_found_or_unconfirmed: "La cuenta no existe o todavía no tiene el correo confirmado.",
-      invalid_role: "El rol seleccionado no es válido.",
-      cannot_add_self: "No puedes incorporarte a ti mismo.",
-      invalid_parameters: "Los datos enviados no son válidos.",
-      unauthenticated: "Tu sesión ha caducado. Inicia sesión de nuevo.",
-    };
+  const scope = toScope(context);
+  const result = await invitePartner(scope, { email, displayName });
 
+  if (result === "already_registered") {
     return {
       status: "error",
-      message: messages[result ?? ""] ?? "No se pudo incorporar al usuario.",
+      message: "Ese correo ya tiene un nodo de socio en esta red.",
+    };
+  }
+  if (result !== "created") {
+    return {
+      status: "error",
+      message: "No se pudo dar de alta el socio. Inténtalo de nuevo.",
     };
   }
 
   revalidatePath("/settings/members");
-  revalidatePath("/dashboard");
 
-  return {
-    status: "success",
-    message: "La cuenta existente se ha incorporado al espacio. Ya puede iniciar sesión.",
-  };
-}
-
-    // Una cuenta existente pero todavía no verificada se vuelve a invitar
-    // mediante un nuevo token de Auth, asociado a esta invitación pendiente.
-  }
-  const appOrigin = getConfiguredAppOrigin();
-
-  if (!appOrigin) {
+  // Enlace de registro: sin clave de servidor se omite y el socio se
+  // registra por su cuenta con el correo ya autorizado.
+  let admin: Awaited<ReturnType<typeof getSupabaseAdminClient>>;
+  try {
+    admin = await getSupabaseAdminClient();
+  } catch {
     return {
-      status: "error",
+      status: "success",
       message:
-        "Falta configurar APP_URL con la URL pública de la aplicación en el servidor.",
+        "Socio dado de alta. Puede registrarse con ese correo: la cuenta ya está autorizada en la red.",
     };
   }
-  const { data: invitation, error: invitationError } = await admin
-    .from("workspace_invitations")
-    .insert({
-      workspace_id: workspaceId,
-      email,
-      role: requestedRole,
-      invited_by: user.id,
-      expires_at: new Date(now + 60 * 60 * 1000).toISOString(),
-      status: "pending",
-    })
-    .select("id")
-    .single();
-  if (invitationError || !invitation) {
-    return { status: "error", message: "No se pudo preparar la invitación. Comprueba que has ejecutado el SQL de instalación." };
+
+  const appOrigin = getConfiguredAppOrigin();
+  if (!appOrigin) {
+    return {
+      status: "success",
+      message:
+        "Socio dado de alta. Puede registrarse con ese correo: la cuenta ya está autorizada en la red.",
+    };
   }
 
-  const redirectTo = `${appOrigin}/auth/confirm`;
+  const { data: generatedLink, error: generateError } =
+    await admin.auth.admin.generateLink({
+      type: "invite",
+      email,
+      options: { redirectTo: `${appOrigin}/auth/confirm` },
+    });
 
-  const { data: generatedLink, error: generateError } = await admin.auth.admin.generateLink({
-    type: "invite",
-    email,
-    options: {
-      redirectTo,
-    },
-  });
-
-  const tokenHash = generatedLink?.properties?.hashed_token;
-  if (generateError || !tokenHash) {
-    await admin.from("workspace_invitations").delete().eq("id", invitation.id);
-    return { status: "error", message: `No se pudo generar el enlace: ${generateError?.message ?? "respuesta incompleta de Supabase"}` };
+  if (generateError || !generatedLink?.properties?.hashed_token) {
+    return {
+      status: "success",
+      message:
+        "Socio dado de alta. No se pudo generar el enlace, pero puede registrarse con ese correo.",
+    };
   }
 
   const inviteUrl = new URL("/auth/confirm", appOrigin);
-  inviteUrl.searchParams.set("token_hash", tokenHash);
+  inviteUrl.searchParams.set("token_hash", generatedLink.properties.hashed_token);
   inviteUrl.searchParams.set("type", "invite");
-  inviteUrl.searchParams.set("invitation_id", invitation.id);
 
-  revalidatePath("/settings/members");
   return {
     status: "success",
-    message: "Enlace de invitación generado. Cópialo y envíaselo al destinatario; solo puede utilizarse una vez y caduca en una hora.",
+    message:
+      "Socio dado de alta. Envíale el enlace para que establezca su contraseña: la cuenta ya está autorizada.",
     inviteUrl: inviteUrl.toString(),
   };
 }
 
-export async function changeMemberRoleAction(formData: FormData) {
-  const { supabase, user, workspaceId, role } = await getWorkspaceContext();
-  if (role !== "owner") go({ error: "Solo el propietario puede cambiar roles." });
+/** Baja de un socio de la red. */
+export async function removePartnerAction(formData: FormData) {
+  const context = await getNetworkContext();
 
-  const targetUserId = String(formData.get("user_id") ?? "");
-  const nextRole = String(formData.get("role") ?? "");
-  if (!targetUserId || targetUserId === user.id) go({ error: "No puedes modificar tu propio rol." });
-  if (nextRole !== "admin" && nextRole !== "member") go({ error: "El rol seleccionado no es válido." });
-
-  const { data: target, error: targetError } = await supabase
-    .from("workspace_members")
-    .select("role")
-    .eq("workspace_id", workspaceId)
-    .eq("user_id", targetUserId)
-    .maybeSingle();
-  if (targetError || !target || target.role === "owner") go({ error: "No se ha encontrado un miembro modificable." });
-
-  const { error } = await supabase
-    .from("workspace_members")
-    .update({ role: nextRole })
-    .eq("workspace_id", workspaceId)
-    .eq("user_id", targetUserId);
-  if (error) go({ error: `No se pudo cambiar el rol: ${error.message}` });
-
-  revalidatePath("/settings/members");
-  go({ success: "Rol actualizado." });
-}
-
-export async function removeMemberAction(formData: FormData) {
-  const { supabase, user, workspaceId, role } = await getWorkspaceContext();
-  if (role !== "owner" && role !== "admin") go({ error: "No tienes permisos para retirar miembros." });
-
-  const targetUserId = String(formData.get("user_id") ?? "");
-  if (!targetUserId || targetUserId === user.id) go({ error: "No puedes retirarte a ti mismo desde esta pantalla." });
-
-  const { data: target, error: targetError } = await supabase
-    .from("workspace_members")
-    .select("role")
-    .eq("workspace_id", workspaceId)
-    .eq("user_id", targetUserId)
-    .maybeSingle();
-  if (targetError || !target || target.role === "owner") go({ error: "No se ha encontrado un miembro que puedas retirar." });
-  if (role === "admin" && target.role !== "member") go({ error: "Los administradores solo pueden retirar miembros." });
-
-  const { data: deleted, error } = await supabase
-    .from("workspace_members")
-    .delete()
-    .eq("workspace_id", workspaceId)
-    .eq("user_id", targetUserId)
-    .select("user_id");
-  if (error || !deleted?.length) go({ error: "No se pudo retirar al miembro. Comprueba los permisos de Supabase." });
-
-  revalidatePath("/settings/members");
-  go({ success: "Miembro retirado del espacio de trabajo." });
-}
-
-export async function cancelInvitationAction(formData: FormData) {
-  const { workspaceId, role, user } = await getWorkspaceContext();
-  if (role !== "owner" && role !== "admin") go({ error: "No tienes permisos para cancelar invitaciones." });
-
-  const invitationId = String(formData.get("invitation_id") ?? "");
-  if (!invitationId) go({ error: "No se ha indicado la invitación." });
-
-  let admin: ReturnType<typeof getSupabaseAdminClient>;
-  try {
-    admin = getSupabaseAdminClient();
-  } catch {
-    go({ error: "Falta configurar SUPABASE_SECRET_KEY en el servidor." });
+  if (!context.isNetworkOwner) {
+    go({ error: "Solo el titular de la red puede retirar socios." });
   }
 
-  const { data: actorMembership, error: actorError } = await admin
-    .from("workspace_members")
-    .select("role")
-    .eq("workspace_id", workspaceId)
-    .eq("user_id", user.id)
-    .maybeSingle();
-  if (actorError || !actorMembership || (actorMembership.role !== "owner" && actorMembership.role !== "admin")) {
-    go({ error: "Tu permiso de gestión ha cambiado. Actualiza la página e inténtalo de nuevo." });
+  const partnerId = String(formData.get("partner_id") ?? "");
+  if (!partnerId) go({ error: "No se ha indicado el socio." });
+  if (partnerId === context.partnerId) {
+    go({ error: "No puedes darte de baja a ti mismo desde esta pantalla." });
   }
 
-  const { data: invitation, error: readError } = await admin
-    .from("workspace_invitations")
-    .select("id, role")
-    .eq("id", invitationId)
-    .eq("workspace_id", workspaceId)
-    .eq("status", "pending")
-    .maybeSingle();
-  if (readError || !invitation) go({ error: "La invitación ya no está pendiente o no existe." });
-  if (actorMembership.role === "admin" && invitation.role !== "member") go({ error: "Los administradores solo pueden cancelar invitaciones de miembros." });
-
-  const { error } = await admin
-    .from("workspace_invitations")
-    .update({ status: "revoked" })
-    .eq("id", invitationId)
-    .eq("workspace_id", workspaceId);
-  if (error) go({ error: "No se pudo cancelar la invitación." });
+  const scope = toScope(context);
+  const removed = await removePartner(scope, partnerId);
+  if (!removed) go({ error: "No se pudo dar de baja el socio." });
 
   revalidatePath("/settings/members");
-  go({ success: "Invitación cancelada." });
+  go({ success: "Socio dado de baja. Su cartera deja de ser accesible." });
+}
+
+/** Cambia el estado de un socio (activo, inactivo, retirado). */
+export async function changePartnerStatusAction(formData: FormData) {
+  const context = await getNetworkContext();
+
+  if (!context.isNetworkOwner) {
+    go({ error: "Solo el titular de la red puede cambiar el estado de un socio." });
+  }
+
+  const partnerId = String(formData.get("partner_id") ?? "");
+  const status = String(formData.get("status") ?? "");
+  if (!partnerId) go({ error: "No se ha indicado el socio." });
+  if (!["active", "inactive", "withdrawn", "pending"].includes(status)) {
+    go({ error: "El estado seleccionado no es válido." });
+  }
+
+  const scope = toScope(context);
+  const updated = await setPartnerStatus(scope, partnerId, status);
+  if (!updated) go({ error: "No se pudo cambiar el estado del socio." });
+
+  revalidatePath("/settings/members");
+  go({ success: "Estado del socio actualizado." });
 }

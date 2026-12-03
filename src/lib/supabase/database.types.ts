@@ -1,9 +1,12 @@
-// Tipos del esquema público del proyecto Supabase NEXUS NETWORK CRM.
-// Proyecto: tzggnlbpyuqfrukbpwuk | PostgREST 14.18
+// Tipos del esquema publico del proyecto Supabase B (ilnmpnmynuffbakviaia).
+// Proyecto: nexus-network-crm | PostgREST 14.18
 //
-// Este fichero es la fuente de verdad de la forma de las tablas para el
-// cliente de Supabase. Cuando cambia una migración hay que reflejar aquí el
-// cambio: una política RLS correcta no perdona un tipo desalineado.
+// Este fichero describe el modelo "red de socios con carteras privadas", que es
+// el canonico del proyecto. Coincide exactamente con lo aplicado en el servidor
+// (supabase/migrations/20261203100000_core_schema.sql y siguientes).
+//
+// El modelo de workspaces heredado (proyecto A) se conserva archivado en
+// legacy/types-proyecto-a/database.types.ts.
 
 export type Json =
   | string
@@ -32,231 +35,436 @@ export type Database = {
   __InternalSupabase: { PostgrestVersion: "14.18" };
   public: {
     Tables: {
-      workspaces: Table<
-        { created_at: string; created_by: string; id: string; name: string; updated_at: string },
-        { created_at?: string; created_by: string; id?: string; name: string; updated_at?: string },
-        { created_at?: string; created_by?: string; id?: string; name?: string; updated_at?: string }
+      profiles: Table<
+        { id: string; display_name: string | null; role: string; created_at: string; updated_at: string },
+        { id: string; display_name?: string | null; role?: string; created_at?: string; updated_at?: string },
+        { display_name?: string | null; role?: string; updated_at?: string }
       >;
-      workspace_members: Table<
-        { created_at: string; role: string; user_id: string; workspace_id: string },
-        { created_at?: string; role?: string; user_id: string; workspace_id: string },
-        { created_at?: string; role?: string; user_id?: string; workspace_id?: string },
-        [{
-          foreignKeyName: "workspace_members_workspace_id_fkey";
-          columns: ["workspace_id"];
-          isOneToOne: false;
-          referencedRelation: "workspaces";
-          referencedColumns: ["id"];
-        }]
-      >;
-      workspace_invitations: Table<
-        { id: string; workspace_id: string; email: string; role: string; invited_by: string; status: string; expires_at: string; accepted_at: string | null; accepted_user_id: string | null; created_at: string },
-        { id?: string; workspace_id: string; email: string; role: string; invited_by: string; status?: string; expires_at: string; accepted_at?: string | null; accepted_user_id?: string | null; created_at?: string },
-        { id?: string; workspace_id?: string; email?: string; role?: string; invited_by?: string; status?: string; expires_at?: string; accepted_at?: string | null; accepted_user_id?: string | null; created_at?: string }
-      >;
-      contacts: Table<
-        { company: string | null; created_at: string; created_by: string; email: string | null; first_name: string; id: string; last_name: string | null; notes: string | null; owner_user_id: string; phone: string | null; source: string | null; status: string; updated_at: string; workspace_id: string },
-        { company?: string | null; created_at?: string; created_by: string; email?: string | null; first_name: string; id?: string; last_name?: string | null; notes?: string | null; owner_user_id: string; phone?: string | null; source?: string | null; status?: string; updated_at?: string; workspace_id: string },
-        { company?: string | null; created_at?: string; created_by?: string; email?: string | null; first_name?: string; id?: string; last_name?: string | null; notes?: string | null; owner_user_id?: string; phone?: string | null; source?: string | null; status?: string; updated_at?: string; workspace_id?: string }
-      >;
-      leads: Table<
-        { id: string; workspace_id: string; contact_id: string | null; owner_user_id: string; vertical: string; status: string; stage_id: string | null; source: string | null; campaign: string | null; referred_by: string | null; entered_at: string | null; interest: number | null; need: number | null; decision_authority: number | null; business_fit: number | null; potential: number | null; priority: string; qualification_level: string; last_contact_at: string | null; next_contact_at: string | null; interaction_count: number; notes: string | null; archived: boolean; created_at: string; updated_at: string },
-        { id?: string; workspace_id: string; contact_id?: string | null; owner_user_id: string; vertical?: string; status?: string; stage_id?: string | null; source?: string | null; campaign?: string | null; referred_by?: string | null; entered_at?: string | null; interest?: number | null; need?: number | null; decision_authority?: number | null; business_fit?: number | null; potential?: number | null; priority?: string; qualification_level?: string; last_contact_at?: string | null; next_contact_at?: string | null; interaction_count?: number; notes?: string | null; archived?: boolean; created_at?: string; updated_at?: string },
-        { contact_id?: string | null; owner_user_id?: string; vertical?: string; status?: string; stage_id?: string | null; source?: string | null; campaign?: string | null; referred_by?: string | null; entered_at?: string | null; interest?: number | null; need?: number | null; decision_authority?: number | null; business_fit?: number | null; potential?: number | null; priority?: string; qualification_level?: string; last_contact_at?: string | null; next_contact_at?: string | null; interaction_count?: number; notes?: string | null; archived?: boolean; updated_at?: string },
+      teams: Table<
+        {
+          id: string; owner_id: string; name: string; description: string | null;
+          created_at: string; updated_at: string;
+          deleted_at: string | null; deleted_by: string | null; deletion_reason: string | null;
+        },
+        {
+          id?: string; owner_id: string; name: string; description?: string | null;
+          created_at?: string; updated_at?: string;
+          deleted_at?: string | null; deleted_by?: string | null; deletion_reason?: string | null;
+        },
+        {
+          name?: string; description?: string | null; updated_at?: string;
+          deleted_at?: string | null; deleted_by?: string | null; deletion_reason?: string | null;
+        },
         [
           {
-            foreignKeyName: "leads_contact_workspace_fk";
-            columns: ["contact_id", "workspace_id"];
+            foreignKeyName: "teams_deleted_by_fkey";
+            columns: ["deleted_by"];
             isOneToOne: false;
-            referencedRelation: "contacts";
-            referencedColumns: ["id", "workspace_id"];
-          },
-          {
-            foreignKeyName: "leads_stage_id_fkey";
-            columns: ["stage_id"];
-            isOneToOne: false;
-            referencedRelation: "pipeline_stages";
-            referencedColumns: ["id"];
-          },
-          {
-            foreignKeyName: "leads_workspace_id_fkey";
-            columns: ["workspace_id"];
-            isOneToOne: false;
-            referencedRelation: "workspaces";
+            referencedRelation: "users";
             referencedColumns: ["id"];
           }
         ]
       >;
-      lead_stage_history: Table<
-        { id: string; workspace_id: string; lead_id: string; from_stage_key: string | null; to_stage_key: string; changed_by: string; changed_at: string; note: string | null },
-        { id?: string; workspace_id: string; lead_id: string; from_stage_key?: string | null; to_stage_key: string; changed_by: string; changed_at?: string; note?: string | null },
-        { from_stage_key?: string | null; to_stage_key?: string; changed_by?: string; changed_at?: string; note?: string | null },
+      partners: Table<
+        {
+          id: string; owner_id: string; sponsor_id: string | null; auth_user_id: string | null;
+          team_id: string | null; display_name: string; partner_code: string | null;
+          status: string; joined_on: string | null; notes: string | null;
+          created_at: string; updated_at: string;
+          deleted_at: string | null; deleted_by: string | null; deletion_reason: string | null;
+        },
+        {
+          id?: string; owner_id: string; sponsor_id?: string | null; auth_user_id?: string | null;
+          team_id?: string | null; display_name: string; partner_code?: string | null;
+          status?: string; joined_on?: string | null; notes?: string | null;
+          created_at?: string; updated_at?: string;
+          deleted_at?: string | null; deleted_by?: string | null; deletion_reason?: string | null;
+        },
+        {
+          sponsor_id?: string | null; auth_user_id?: string | null; team_id?: string | null;
+          display_name?: string; partner_code?: string | null; status?: string;
+          joined_on?: string | null; notes?: string | null; updated_at?: string;
+          deleted_at?: string | null; deleted_by?: string | null; deletion_reason?: string | null;
+        },
         [
           {
-            foreignKeyName: "lead_stage_history_lead_workspace_fkey";
-            columns: ["lead_id", "workspace_id"];
+            foreignKeyName: "partners_sponsor_same_owner_fk";
+            columns: ["owner_id", "sponsor_id"];
             isOneToOne: false;
-            referencedRelation: "leads";
-            referencedColumns: ["id", "workspace_id"];
+            referencedRelation: "partners";
+            referencedColumns: ["owner_id", "id"];
+          },
+          {
+            foreignKeyName: "partners_team_same_owner_fk";
+            columns: ["owner_id", "team_id"];
+            isOneToOne: false;
+            referencedRelation: "teams";
+            referencedColumns: ["owner_id", "id"];
+          }
+        ]
+      >;
+      contacts: Table<
+        {
+          id: string; owner_id: string; partner_id: string; full_name: string;
+          email: string | null; phone: string | null; company: string | null;
+          source: string | null; status: string; service_vertical: string;
+          purpose: string | null; legal_basis: string | null;
+          consent_at: string | null; objection_at: string | null;
+          retention_until: string | null; do_not_contact: boolean; notes: string | null;
+          created_at: string; updated_at: string;
+          deleted_at: string | null; deleted_by: string | null; deletion_reason: string | null;
+        },
+        {
+          id?: string; owner_id: string; partner_id: string; full_name: string;
+          email?: string | null; phone?: string | null; company?: string | null;
+          source?: string | null; status?: string; service_vertical?: string;
+          purpose?: string | null; legal_basis?: string | null;
+          consent_at?: string | null; objection_at?: string | null;
+          retention_until?: string | null; do_not_contact?: boolean; notes?: string | null;
+          created_at?: string; updated_at?: string;
+          deleted_at?: string | null; deleted_by?: string | null; deletion_reason?: string | null;
+        },
+        {
+          full_name?: string; email?: string | null; phone?: string | null; company?: string | null;
+          source?: string | null; status?: string; service_vertical?: string;
+          purpose?: string | null; legal_basis?: string | null;
+          consent_at?: string | null; objection_at?: string | null;
+          retention_until?: string | null; do_not_contact?: boolean; notes?: string | null;
+          updated_at?: string;
+          deleted_at?: string | null; deleted_by?: string | null; deletion_reason?: string | null;
+        },
+        [
+          {
+            foreignKeyName: "contacts_partner_same_owner_fk";
+            columns: ["owner_id", "partner_id"];
+            isOneToOne: false;
+            referencedRelation: "partners";
+            referencedColumns: ["owner_id", "id"];
           }
         ]
       >;
       pipeline_stages: Table<
-        { id: string; workspace_id: string; vertical: string; stage_key: string; name: string; position: number; is_won: boolean; is_lost: boolean; created_at: string; updated_at: string },
-        { id?: string; workspace_id: string; vertical: string; stage_key: string; name: string; position?: number; is_won?: boolean; is_lost?: boolean; created_at?: string; updated_at?: string },
-        { vertical?: string; stage_key?: string; name?: string; position?: number; is_won?: boolean; is_lost?: boolean; updated_at?: string },
-        [
-          {
-            foreignKeyName: "pipeline_stages_workspace_id_fkey";
-            columns: ["workspace_id"];
-            isOneToOne: false;
-            referencedRelation: "workspaces";
-            referencedColumns: ["id"];
-          }
-        ]
+        {
+          id: string; owner_id: string; service_vertical: string; name: string;
+          position: number; is_won: boolean; is_lost: boolean; is_active: boolean;
+          created_at: string; updated_at: string;
+        },
+        {
+          id?: string; owner_id: string; service_vertical: string; name: string;
+          position: number; is_won?: boolean; is_lost?: boolean; is_active?: boolean;
+          created_at?: string; updated_at?: string;
+        },
+        {
+          service_vertical?: string; name?: string; position?: number;
+          is_won?: boolean; is_lost?: boolean; is_active?: boolean; updated_at?: string;
+        }
       >;
-      vertical_configs: Table<
-        { id: string; workspace_id: string; vertical: string; config: Json; created_at: string; updated_at: string },
-        { id?: string; workspace_id: string; vertical: string; config?: Json; created_at?: string; updated_at?: string },
-        { vertical?: string; config?: Json; updated_at?: string },
+      leads: Table<
+        {
+          id: string; owner_id: string; partner_id: string; contact_id: string | null;
+          stage_id: string; title: string; service_vertical: string; priority: number;
+          qualification_score: number | null; estimated_value: number | null;
+          currency: string; expected_close_date: string | null; next_action_at: string | null;
+          next_action_description: string | null; closed_at: string | null; notes: string | null;
+          created_at: string; updated_at: string;
+          deleted_at: string | null; deleted_by: string | null; deletion_reason: string | null;
+        },
+        {
+          id?: string; owner_id: string; partner_id: string; contact_id?: string | null;
+          stage_id: string; title: string; service_vertical?: string; priority?: number;
+          qualification_score?: number | null; estimated_value?: number | null;
+          currency?: string; expected_close_date?: string | null; next_action_at?: string | null;
+          next_action_description?: string | null; closed_at?: string | null; notes?: string | null;
+          created_at?: string; updated_at?: string;
+          deleted_at?: string | null; deleted_by?: string | null; deletion_reason?: string | null;
+        },
+        {
+          partner_id?: string; contact_id?: string | null; stage_id?: string;
+          title?: string; service_vertical?: string; priority?: number;
+          qualification_score?: number | null; estimated_value?: number | null;
+          currency?: string; expected_close_date?: string | null; next_action_at?: string | null;
+          next_action_description?: string | null; closed_at?: string | null; notes?: string | null;
+          updated_at?: string;
+          deleted_at?: string | null; deleted_by?: string | null; deletion_reason?: string | null;
+        },
         [
           {
-            foreignKeyName: "vertical_configs_workspace_id_fkey";
-            columns: ["workspace_id"];
+            foreignKeyName: "leads_partner_same_owner_fk";
+            columns: ["owner_id", "partner_id"];
             isOneToOne: false;
-            referencedRelation: "workspaces";
-            referencedColumns: ["id"];
-          }
-        ]
-      >;
-      opportunities: Table<
-        { contact_id: string | null; created_at: string; created_by: string; currency: string; expected_close_date: string | null; id: string; lead_id: string | null; next_action_at: string | null; owner_id: string | null; owner_user_id: string; probability: number; stage: string; title: string; updated_at: string; value: number; workspace_id: string },
-        { contact_id?: string | null; created_at?: string; created_by: string; currency?: string; expected_close_date?: string | null; id?: string; lead_id?: string | null; next_action_at?: string | null; owner_id?: string | null; owner_user_id: string; probability?: number; stage?: string; title: string; updated_at?: string; value?: number; workspace_id: string },
-        { contact_id?: string | null; created_by?: string; currency?: string; expected_close_date?: string | null; id?: string; lead_id?: string | null; next_action_at?: string | null; owner_id?: string | null; owner_user_id?: string; probability?: number; stage?: string; title?: string; updated_at?: string; value?: number; workspace_id?: string },
-        [
+            referencedRelation: "partners";
+            referencedColumns: ["owner_id", "id"];
+          },
           {
-            foreignKeyName: "opportunities_contact_workspace_fk";
-            columns: ["contact_id", "workspace_id"];
+            foreignKeyName: "leads_contact_same_owner_fk";
+            columns: ["owner_id", "contact_id"];
             isOneToOne: false;
             referencedRelation: "contacts";
-            referencedColumns: ["id", "workspace_id"];
+            referencedColumns: ["owner_id", "id"];
           },
           {
-            foreignKeyName: "opportunities_lead_workspace_fk";
-            columns: ["lead_id", "workspace_id"];
+            foreignKeyName: "leads_stage_same_owner_fk";
+            columns: ["owner_id", "stage_id"];
+            isOneToOne: false;
+            referencedRelation: "pipeline_stages";
+            referencedColumns: ["owner_id", "id"];
+          }
+        ]
+      >;
+      lead_stage_history: Table<
+        {
+          id: string; owner_id: string; lead_id: string; from_stage_id: string | null;
+          to_stage_id: string; changed_by: string | null; changed_at: string; note: string | null;
+        },
+        {
+          id?: string; owner_id: string; lead_id: string; from_stage_id?: string | null;
+          to_stage_id: string; changed_by?: string | null; changed_at?: string; note?: string | null;
+        },
+        never,
+        [
+          {
+            foreignKeyName: "lead_stage_history_lead_same_owner_fk";
+            columns: ["owner_id", "lead_id"];
             isOneToOne: false;
             referencedRelation: "leads";
-            referencedColumns: ["id", "workspace_id"];
-          },
-          {
-            foreignKeyName: "opportunities_workspace_id_fkey";
-            columns: ["workspace_id"];
-            isOneToOne: false;
-            referencedRelation: "workspaces";
-            referencedColumns: ["id"];
+            referencedColumns: ["owner_id", "id"];
           }
         ]
       >;
       activities: Table<
-        { body: string | null; contact_id: string | null; created_at: string; created_by: string; id: string; lead_id: string | null; occurred_at: string; opportunity_id: string | null; owner_user_id: string; subject: string; type: string; workspace_id: string },
-        { body?: string | null; contact_id?: string | null; created_at?: string; created_by: string; id?: string; lead_id?: string | null; occurred_at?: string; opportunity_id?: string | null; owner_user_id: string; subject: string; type: string; workspace_id: string },
-        { body?: string | null; created_by?: string; lead_id?: string | null; occurred_at?: string; opportunity_id?: string | null; owner_user_id?: string; subject?: string; type?: string; workspace_id?: string }
-      >;
-      tasks: Table<
-        { assigned_to: string | null; completed_at: string | null; contact_id: string | null; created_at: string; created_by: string; description: string | null; due_at: string | null; id: string; lead_id: string | null; opportunity_id: string | null; owner_user_id: string; priority: string; status: string; title: string; updated_at: string; workspace_id: string },
-        { assigned_to?: string | null; completed_at?: string | null; contact_id?: string | null; created_at?: string; created_by: string; description?: string | null; due_at?: string | null; id?: string; lead_id?: string | null; opportunity_id?: string | null; owner_user_id: string; priority?: string; status?: string; title: string; updated_at?: string; workspace_id: string },
-        { assigned_to?: string | null; completed_at?: string | null; contact_id?: string | null; created_by?: string; description?: string | null; due_at?: string | null; id?: string; lead_id?: string | null; opportunity_id?: string | null; owner_user_id?: string; priority?: string; status?: string; title?: string; updated_at?: string; workspace_id?: string }
-      >;
-      calendar_events: Table<
-        { id: string; workspace_id: string; title: string; description: string | null; starts_at: string; ends_at: string; contact_id: string | null; lead_id: string | null; opportunity_id: string | null; created_by: string; owner_user_id: string; created_at: string; updated_at: string },
-        { id?: string; workspace_id: string; title: string; description?: string | null; starts_at: string; ends_at: string; contact_id?: string | null; lead_id?: string | null; opportunity_id?: string | null; created_by: string; owner_user_id: string; created_at?: string; updated_at?: string },
-        { id?: string; workspace_id?: string; title?: string; description?: string | null; starts_at?: string; ends_at?: string; contact_id?: string | null; lead_id?: string | null; opportunity_id?: string | null; created_by?: string; owner_user_id?: string; created_at?: string; updated_at?: string },
+        {
+          id: string; owner_id: string; partner_id: string; contact_id: string | null;
+          lead_id: string | null; activity_type: string; subject: string;
+          description: string | null; scheduled_at: string | null; completed_at: string | null;
+          created_at: string; updated_at: string;
+          deleted_at: string | null; deleted_by: string | null; deletion_reason: string | null;
+        },
+        {
+          id?: string; owner_id: string; partner_id: string; contact_id?: string | null;
+          lead_id?: string | null; activity_type: string; subject: string;
+          description?: string | null; scheduled_at?: string | null; completed_at?: string | null;
+          created_at?: string; updated_at?: string;
+          deleted_at?: string | null; deleted_by?: string | null; deletion_reason?: string | null;
+        },
+        {
+          partner_id?: string; contact_id?: string | null; lead_id?: string | null;
+          activity_type?: string; subject?: string; description?: string | null;
+          scheduled_at?: string | null; completed_at?: string | null; updated_at?: string;
+          deleted_at?: string | null; deleted_by?: string | null; deletion_reason?: string | null;
+        },
         [
           {
-            foreignKeyName: "calendar_events_contact_workspace_fk";
-            columns: ["contact_id", "workspace_id"];
+            foreignKeyName: "activities_partner_same_owner_fk";
+            columns: ["owner_id", "partner_id"];
             isOneToOne: false;
-            referencedRelation: "contacts";
-            referencedColumns: ["id", "workspace_id"];
-          },
-          {
-            foreignKeyName: "calendar_events_lead_workspace_fk";
-            columns: ["lead_id", "workspace_id"];
-            isOneToOne: false;
-            referencedRelation: "leads";
-            referencedColumns: ["id", "workspace_id"];
-          },
-          {
-            foreignKeyName: "calendar_events_opportunity_workspace_fk";
-            columns: ["opportunity_id", "workspace_id"];
-            isOneToOne: false;
-            referencedRelation: "opportunities";
-            referencedColumns: ["id", "workspace_id"];
-          },
-          {
-            foreignKeyName: "calendar_events_workspace_id_fkey";
-            columns: ["workspace_id"];
-            isOneToOne: false;
-            referencedRelation: "workspaces";
-            referencedColumns: ["id"];
+            referencedRelation: "partners";
+            referencedColumns: ["owner_id", "id"];
           }
         ]
       >;
+      calendar_events: Table<
+        {
+          id: string; owner_id: string; partner_id: string; title: string;
+          description: string | null; starts_at: string; ends_at: string;
+          contact_id: string | null; lead_id: string | null;
+          created_at: string; updated_at: string;
+          deleted_at: string | null; deleted_by: string | null; deletion_reason: string | null;
+        },
+        {
+          id?: string; owner_id: string; partner_id: string; title: string;
+          description?: string | null; starts_at: string; ends_at: string;
+          contact_id?: string | null; lead_id?: string | null;
+          created_at?: string; updated_at?: string;
+          deleted_at?: string | null; deleted_by?: string | null; deletion_reason?: string | null;
+        },
+        {
+          partner_id?: string; title?: string; description?: string | null;
+          starts_at?: string; ends_at?: string; contact_id?: string | null; lead_id?: string | null;
+          updated_at?: string;
+          deleted_at?: string | null; deleted_by?: string | null; deletion_reason?: string | null;
+        },
+        [
+          {
+            foreignKeyName: "calendar_events_partner_same_owner_fk";
+            columns: ["owner_id", "partner_id"];
+            isOneToOne: false;
+            referencedRelation: "partners";
+            referencedColumns: ["owner_id", "id"];
+          }
+        ]
+      >;
+      network_metrics: Table<
+        {
+          id: string; owner_id: string; group_partner_id: string;
+          period_start: string; period_end: string; source: string;
+          cohort_size: number | null; aggregate_leads: number | null;
+          aggregate_conversions: number | null; aggregate_volume: number | null;
+          notes: string | null; created_at: string; updated_at: string;
+        },
+        {
+          id?: string; owner_id: string; group_partner_id: string;
+          period_start: string; period_end: string; source: string;
+          cohort_size?: number | null; aggregate_leads?: number | null;
+          aggregate_conversions?: number | null; aggregate_volume?: number | null;
+          notes?: string | null; created_at?: string; updated_at?: string;
+        },
+        {
+          group_partner_id?: string; period_start?: string; period_end?: string;
+          source?: string; cohort_size?: number | null; aggregate_leads?: number | null;
+          aggregate_conversions?: number | null; aggregate_volume?: number | null;
+          notes?: string | null; updated_at?: string;
+        },
+        [
+          {
+            foreignKeyName: "network_metrics_group_same_owner_fk";
+            columns: ["owner_id", "group_partner_id"];
+            isOneToOne: false;
+            referencedRelation: "partners";
+            referencedColumns: ["owner_id", "id"];
+          }
+        ]
+      >;
+      suppression_records: Table<
+        {
+          id: string; owner_id: string; group_partner_id: string | null;
+          period_start: string | null; period_end: string | null;
+          reason: string; detail: string | null; created_at: string;
+        },
+        {
+          id?: string; owner_id: string; group_partner_id?: string | null;
+          period_start?: string | null; period_end?: string | null;
+          reason: string; detail?: string | null; created_at?: string;
+        },
+        {
+          group_partner_id?: string | null; period_start?: string | null;
+          period_end?: string | null; reason?: string; detail?: string | null;
+        },
+        [
+          {
+            foreignKeyName: "suppression_records_group_same_owner_fk";
+            columns: ["owner_id", "group_partner_id"];
+            isOneToOne: false;
+            referencedRelation: "partners";
+            referencedColumns: ["owner_id", "id"];
+          }
+        ]
+      >;
+      audit_logs: Table<
+        {
+          id: string; owner_id: string; actor_user_id: string | null;
+          entity_type: string; entity_id: string | null; action: string;
+          detail: Json | null; created_at: string;
+        },
+        {
+          id?: string; owner_id: string; actor_user_id?: string | null;
+          entity_type: string; entity_id?: string | null; action: string;
+          detail?: Json | null; created_at?: string;
+        },
+        never
+      >;
+      tasks: Table<
+        {
+          id: string; owner_id: string; partner_id: string; title: string;
+          description: string | null; due_at: string | null; status: string;
+          priority: string; assigned_to: string | null; contact_id: string | null;
+          lead_id: string | null; created_by: string; completed_at: string | null;
+          created_at: string; updated_at: string;
+          deleted_at: string | null; deleted_by: string | null; deletion_reason: string | null;
+        },
+        {
+          id?: string; owner_id: string; partner_id: string; title: string;
+          description?: string | null; due_at?: string | null; status?: string;
+          priority?: string; assigned_to?: string | null; contact_id?: string | null;
+          lead_id?: string | null; created_by: string; completed_at?: string | null;
+          created_at?: string; updated_at?: string;
+          deleted_at?: string | null; deleted_by?: string | null; deletion_reason?: string | null;
+        },
+        {
+          partner_id?: string; title?: string; description?: string | null;
+          due_at?: string | null; status?: string; priority?: string;
+          assigned_to?: string | null; contact_id?: string | null; lead_id?: string | null;
+          completed_at?: string | null; updated_at?: string;
+          deleted_at?: string | null; deleted_by?: string | null; deletion_reason?: string | null;
+        }
+      >;
       nba_recommendation_events: Table<
-        { id: string; workspace_id: string; opportunity_id: string | null; task_id: string | null; recommendation_key: string; recommendation_date: string; kind: string; title_snapshot: string; score: number; factors: Json; action_snapshot: string; message_snapshot: string | null; status: string; recommended_by: string; acted_by: string | null; acted_at: string | null; owner_user_id: string; created_at: string; updated_at: string },
-        { id?: string; workspace_id: string; opportunity_id?: string | null; task_id?: string | null; recommendation_key: string; recommendation_date?: string; kind: string; title_snapshot: string; score: number; factors?: Json; action_snapshot: string; message_snapshot?: string | null; status?: string; recommended_by: string; acted_by?: string | null; acted_at?: string | null; owner_user_id: string; created_at?: string; updated_at?: string },
-        { id?: string; workspace_id?: string; opportunity_id?: string | null; task_id?: string | null; recommendation_key?: string; recommendation_date?: string; kind?: string; title_snapshot?: string; score?: number; factors?: Json; action_snapshot?: string; message_snapshot?: string | null; status?: string; recommended_by?: string; acted_by?: string | null; acted_at?: string | null; owner_user_id?: string; updated_at?: string }
+        {
+          id: string; owner_id: string; partner_id: string; lead_id: string | null;
+          task_id: string | null; recommendation_key: string; recommendation_date: string;
+          kind: string; title_snapshot: string; score: number; factors: Json;
+          action_snapshot: string; message_snapshot: string | null; status: string;
+          recommended_by: string; acted_by: string | null; acted_at: string | null;
+          created_at: string; updated_at: string;
+        },
+        {
+          id?: string; owner_id: string; partner_id: string; lead_id?: string | null;
+          task_id?: string | null; recommendation_key: string; recommendation_date?: string;
+          kind: string; title_snapshot: string; score: number; factors?: Json;
+          action_snapshot: string; message_snapshot?: string | null; status?: string;
+          recommended_by: string; acted_by?: string | null; acted_at?: string | null;
+          created_at?: string; updated_at?: string;
+        },
+        {
+          partner_id?: string; lead_id?: string | null; task_id?: string | null;
+          recommendation_key?: string; recommendation_date?: string; kind?: string;
+          title_snapshot?: string; score?: number; factors?: Json;
+          action_snapshot?: string; message_snapshot?: string | null; status?: string;
+          acted_by?: string | null; acted_at?: string | null; updated_at?: string;
+        }
       >;
     };
     Views: Record<string, never>;
     Functions: {
-      reset_workspace_data: {
-        Args: { p_workspace_id: string };
-        Returns: string;
-      };
-      create_workspace_for_current_user: {
-        Args: { workspace_name: string };
-        Returns: string;
-      };
-      delete_contact_preserving_history: {
+      invite_partner: {
         Args: {
-          p_workspace_id: string;
-          p_contact_id: string;
-        };
-        Returns: string;
-      };
-      accept_workspace_invitation: {
-        Args: { p_invitation_id: string };
-        Returns: string;
-      };
-      add_workspace_member: {
-        Args: {
-          p_workspace_id: string;
-          p_user_id: string;
-          p_role: string;
+          p_email: string;
+          p_display_name: string;
+          p_team_id?: string | null;
+          p_sponsor_id?: string | null;
         };
         Returns: string;
       };
       transition_nba_recommendation_event: {
-        Args: {
-          p_event_id: string;
-          p_new_status: string;
-        };
+        Args: { p_event_id: string; p_new_status: string };
         Returns: string;
       };
+      reset_own_portfolio: {
+        Args: Record<string, never>;
+        Returns: string;
+      };
+      ensure_network_bootstrap: {
+        Args: { p_display_name: string };
+        Returns: string;
+      };
+      list_partner_invitations: {
+        Args: Record<string, never>;
+        Returns: Array<{
+          partner_id: string;
+          email: string;
+          display_name: string | null;
+          created_at: string;
+        }>;
+      };
     };
-    Enums: Record<string, never>;
+    Enums: {
+      account_role: "owner" | "partner";
+      activity_type: "call" | "email" | "meeting" | "task" | "note" | "other";
+      contact_status: "lead" | "prospect" | "customer" | "inactive";
+      metric_source: "manual" | "voluntary";
+      nba_kind: "lead" | "task";
+      nba_status: "recommended" | "executed" | "dismissed";
+      partner_status: "pending" | "active" | "inactive" | "withdrawn";
+      service_vertical: "energy" | "insurance" | "security" | "other";
+      suppression_reason: "group_too_small" | "below_threshold" | "complementary_suppression";
+      task_priority: "low" | "normal" | "high" | "urgent";
+      task_status: "pending" | "in_progress" | "completed" | "cancelled";
+    };
     CompositeTypes: Record<string, never>;
   };
 };
-export type Tables<
-  Name extends keyof Database["public"]["Tables"]
-> = Database["public"]["Tables"][Name]["Row"];
 
-export type TablesInsert<
-  Name extends keyof Database["public"]["Tables"]
-> = Database["public"]["Tables"][Name]["Insert"];
+/** Atajo a las tablas del esquema publico. */
+export type Tables = Database["public"]["Tables"];
 
-export type TablesUpdate<
-  Name extends keyof Database["public"]["Tables"]
-> = Database["public"]["Tables"][Name]["Update"];
+/** Alias historico: el fichero se.callo antes `DatabaseB`. */
+export type DatabaseB = Database;

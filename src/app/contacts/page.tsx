@@ -1,24 +1,29 @@
 
-import { AppNavigation } from "@/components/app-navigation";
 import { LocalDate } from "@/components/local-date-time";
+import { AppNavigation } from "@/components/app-navigation";
 import Link from "next/link";
-import { getWorkspaceContext } from "@/lib/workspace-context";
+import { getNetworkContext, toScope } from "@/lib/network/context";
+import { listContacts } from "@/lib/network/repository";
+import type { ContactView } from "@/lib/network/repository";
+import {
+  CONTACT_STATUSES,
+  CONTACT_STATUS_LABELS,
+  SERVICE_VERTICALS,
+  VERTICAL_LABELS,
+  contactStatusLabel,
+  verticalLabel,
+} from "@/lib/network/verticals";
 
 type ContactsPageProps = {
   searchParams: Promise<{
     q?: string;
+    status?: string;
+    vertical?: string;
     created?: string;
     updated?: string;
     deleted?: string;
     error?: string;
   }>;
-};
-
-const statusLabels: Record<string, string> = {
-  new: "Nuevo",
-  contacted: "Contactado",
-  qualified: "Cualificado",
-  inactive: "Inactivo",
 };
 
 const surfaceStyle = {
@@ -34,28 +39,36 @@ export default async function ContactsPage({
 }: ContactsPageProps) {
   const params = await searchParams;
   const search = (params.q ?? "").trim().slice(0, 100);
-  const { supabase, workspaceId, role } = await getWorkspaceContext();
+  const statusFilter = CONTACT_STATUSES.includes(
+    (params.status ?? "") as (typeof CONTACT_STATUSES)[number]
+  )
+    ? (params.status as string)
+    : "";
+  const verticalFilter = SERVICE_VERTICALS.includes(
+    (params.vertical ?? "") as (typeof SERVICE_VERTICALS)[number]
+  )
+    ? (params.vertical as string)
+    : "";
 
-  let query = supabase
-    .from("contacts")
-    .select(
-      "id, first_name, last_name, email, phone, company, status, source, created_at",
-      { count: "exact" }
-    )
-    .eq("workspace_id", workspaceId)
-    .order("created_at", { ascending: false })
-    .range(0, 49);
+  const context = await getNetworkContext();
+  const scope = toScope(context);
 
+  // La pertenencia a cartera la aplica el repositorio: cada socio ve
+  // únicamente su propio nodo, sin filtros de espacio de trabajo.
   const safeSearch = search.replace(/[,%()]/g, " ").replace(/\s+/g, " ").trim();
 
-  if (safeSearch) {
-    const pattern = `%${safeSearch}%`;
-    query = query.or(
-      `first_name.ilike.${pattern},last_name.ilike.${pattern},email.ilike.${pattern},phone.ilike.${pattern},company.ilike.${pattern}`
-    );
-  }
+  let contacts: ContactView[] = [];
+  let loadError = false;
 
-  const { data: contacts, count, error } = await query;
+  try {
+    contacts = await listContacts(scope, {
+      search: safeSearch || undefined,
+      status: statusFilter || undefined,
+      vertical: verticalFilter || undefined,
+    });
+  } catch {
+    loadError = true;
+  }
 
   return (
     <main className="nexo-page px-5 py-8 sm:px-8">
@@ -107,7 +120,7 @@ export default async function ContactsPage({
           </div>
         </header>
 
-        <AppNavigation role={role} />
+        <AppNavigation role={context.role} />
 
         {params.created && (
           <p
@@ -157,9 +170,35 @@ export default async function ContactsPage({
             aria-label="Buscar contactos"
             className="nexo-field min-w-0 flex-1 rounded-lg px-4 py-3 text-sm"
             name="q"
-            placeholder="Buscar por nombre, empresa, email o teléfono..."
+            placeholder="Buscar por nombre, empresa o email..."
             defaultValue={search}
           />
+          <select
+            aria-label="Filtrar por estado"
+            className="nexo-field rounded-lg px-4 py-3 text-sm"
+            name="status"
+            defaultValue={statusFilter}
+          >
+            <option value="">Todos los estados</option>
+            {CONTACT_STATUSES.map((status) => (
+              <option key={status} value={status}>
+                {CONTACT_STATUS_LABELS[status]}
+              </option>
+            ))}
+          </select>
+          <select
+            aria-label="Filtrar por vertical"
+            className="nexo-field rounded-lg px-4 py-3 text-sm"
+            name="vertical"
+            defaultValue={verticalFilter}
+          >
+            <option value="">Todos los verticales</option>
+            {SERVICE_VERTICALS.map((vertical) => (
+              <option key={vertical} value={vertical}>
+                {VERTICAL_LABELS[vertical]}
+              </option>
+            ))}
+          </select>
           <button
             className="rounded-lg border px-5 py-3 text-sm font-medium transition-colors"
             style={surfaceStyle}
@@ -167,7 +206,7 @@ export default async function ContactsPage({
           >
             Buscar
           </button>
-          {search && (
+          {(search || statusFilter || verticalFilter) && (
             <Link
               href="/contacts"
               className="rounded-lg px-3 py-3 text-center text-sm transition-colors"
@@ -182,11 +221,11 @@ export default async function ContactsPage({
           className="mt-5 flex items-center justify-between text-sm"
           style={mutedStyle}
         >
-          <span>{count ?? 0} contactos</span>
-          <span>Mostrando hasta 50 resultados</span>
+          <span>{contacts.length} contactos</span>
+          <span>Mostrando hasta 500 resultados</span>
         </div>
 
-        {error ? (
+        {loadError ? (
           <div
             className="mt-5 rounded-xl border p-5 text-sm"
             style={{
@@ -197,12 +236,12 @@ export default async function ContactsPage({
           >
             No se pudo cargar la cartera. Revisa la conexión con Supabase y las políticas RLS.
           </div>
-        ) : contacts?.length ? (
+        ) : contacts.length ? (
           <div
             className="nexo-card mt-4 overflow-hidden rounded-xl"
           >
             <div
-              className="hidden grid-cols-[1.5fr_1.2fr_1fr_0.8fr] gap-4 px-5 py-3 text-xs font-semibold uppercase tracking-wide md:grid"
+              className="hidden grid-cols-[1.5fr_1.2fr_1fr_0.9fr] gap-4 px-5 py-3 text-xs font-semibold uppercase tracking-wide md:grid"
               style={{
                 backgroundColor: "var(--surface-secondary)",
                 color: "var(--muted)",
@@ -219,15 +258,13 @@ export default async function ContactsPage({
                 <Link
                   key={contact.id}
                   href={`/contacts/${contact.id}`}
-                  className="grid gap-2 px-5 py-4 transition-colors md:grid-cols-[1.5fr_1.2fr_1fr_0.8fr] md:items-center md:gap-4"
+                  className="grid gap-2 px-5 py-4 transition-colors md:grid-cols-[1.5fr_1.2fr_1fr_0.9fr] md:items-center md:gap-4"
                   style={{ borderColor: "var(--line)" }}
                 >
                   <div>
-                    <p className="font-medium">
-                      {contact.first_name} {contact.last_name ?? ""}
-                    </p>
+                    <p className="font-medium">{contact.fullName}</p>
                     <p className="nexo-muted mt-1 text-xs">
-                      <LocalDate value={contact.created_at} />
+                      <LocalDate value={contact.createdAt} />
                     </p>
                   </div>
 
@@ -256,8 +293,19 @@ export default async function ContactsPage({
                         color: "var(--ink)",
                       }}
                     >
-                      {statusLabels[contact.status] ?? contact.status}
+                      {contactStatusLabel(contact.status)}
                     </span>
+                    <p className="nexo-muted mt-1 text-xs">
+                      {verticalLabel(contact.vertical)}
+                    </p>
+                    {contact.doNotContact && (
+                      <p
+                        className="mt-1 text-xs"
+                        style={{ color: "var(--danger)" }}
+                      >
+                        No contactar
+                      </p>
+                    )}
                   </div>
                 </Link>
               ))}
@@ -275,11 +323,11 @@ export default async function ContactsPage({
               Todavía no hay contactos
             </h2>
             <p className="nexo-muted mt-2 text-sm">
-              {search
+              {search || statusFilter || verticalFilter
                 ? "No hay resultados para esa búsqueda."
                 : "Añade el primer contacto para empezar a construir tu cartera."}
             </p>
-            {!search && (
+            {!search && !statusFilter && !verticalFilter && (
               <Link
                 href="/contacts/new"
                 className="mt-5 inline-flex rounded-lg border px-4 py-2.5 text-sm font-semibold"

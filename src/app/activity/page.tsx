@@ -1,7 +1,8 @@
 import { AppNavigation } from "@/components/app-navigation";
 import { LocalDateTime } from "@/components/local-date-time";
 import Link from "next/link";
-import { getWorkspaceContext } from "@/lib/workspace-context";
+import { getNetworkContext, toScope } from "@/lib/network/context";
+import { listActivities, type ActivityView } from "@/lib/network/repository";
 
 export const dynamic = "force-dynamic";
 
@@ -14,12 +15,20 @@ const activityLabels: Record<string, string> = {
   call: "Llamada",
   email: "Email",
   meeting: "Reunión",
+  task: "Tarea",
   note: "Nota",
   other: "Otro",
-  status_change: "Cambio de etapa",
 };
 
-const allowedTypes = ["call", "email", "meeting", "note", "other", "status_change"];
+const allowedTypes = ["call", "email", "meeting", "task", "note", "other"];
+
+/**
+ * Fecha de referencia de la actividad: si se completó, si se programó o, en
+ * su defecto, cuando se registro.
+ */
+function activityDate(activity: ActivityView) {
+  return activity.completedAt ?? activity.scheduledAt ?? activity.createdAt;
+}
 
 export default async function ActivityHistoryPage({
   searchParams,
@@ -32,45 +41,33 @@ export default async function ActivityHistoryPage({
     ? params.period!
     : "all";
 
-  const { supabase, workspaceId, role } = await getWorkspaceContext();
-  let query = supabase
-    .from("activities")
-    .select("id, type, subject, body, occurred_at, contact_id, opportunity_id")
-    .eq("workspace_id", workspaceId)
-    .order("occurred_at", { ascending: false })
-    .limit(1000);
+  const context = await getNetworkContext();
+  const scope = toScope(context);
 
-  if (selectedType !== "all") query = query.eq("type", selectedType);
-  if (selectedPeriod !== "all") {
-    const from = new Date();
-    from.setDate(from.getDate() - Number(selectedPeriod));
-    query = query.gte("occurred_at", from.toISOString());
+  let rows: ActivityView[] = [];
+  let error: string | null = null;
+
+  try {
+    rows = await listActivities(scope, { limit: 1000 });
+  } catch (caught) {
+    error = caught instanceof Error ? caught.message : "error desconocido";
   }
 
-  const { data: activities, error } = await query;
-  const rows = activities ?? [];
+  const from = new Date();
+  if (selectedPeriod !== "all") {
+    from.setDate(from.getDate() - Number(selectedPeriod));
+  }
 
-  const contactIds = [...new Set(rows.flatMap((activity) => activity.contact_id ? [activity.contact_id] : []))];
-  const opportunityIds = [...new Set(rows.flatMap((activity) => activity.opportunity_id ? [activity.opportunity_id] : []))];
-
-  const [{ data: contacts }, { data: opportunities }] = await Promise.all([
-    contactIds.length
-      ? supabase.from("contacts").select("id, first_name, last_name, company").eq("workspace_id", workspaceId).in("id", contactIds)
-      : Promise.resolve({ data: [] as { id: string; first_name: string; last_name: string | null; company: string | null }[] }),
-    opportunityIds.length
-      ? supabase.from("opportunities").select("id, title").eq("workspace_id", workspaceId).in("id", opportunityIds)
-      : Promise.resolve({ data: [] as { id: string; title: string }[] }),
-  ]);
-
-  const contactMap = new Map<string, string>((contacts ?? []).map((contact) => [
-    contact.id,
-    [contact.first_name, contact.last_name].filter(Boolean).join(" ") || contact.company || "Contacto",
-  ] as [string, string]));
-  const opportunityMap = new Map<string, string>((opportunities ?? []).map((opportunity) => [
-    opportunity.id,
-    opportunity.title,
-  ] as [string, string]));
-
+  const visibleRows = rows.filter((activity) => {
+    if (selectedType !== "all" && activity.type !== selectedType) return false;
+    if (
+      selectedPeriod !== "all" &&
+      new Date(activityDate(activity)).getTime() < from.getTime()
+    ) {
+      return false;
+    }
+    return true;
+  });
 
   return (
     <main className="nexo-page px-5 py-8 sm:px-8">
@@ -98,7 +95,7 @@ export default async function ActivityHistoryPage({
             </h1>
             <p className="nexo-muted mt-2 text-sm">
               Registro cronológico de las interacciones y cambios realizados
-              en el espacio de trabajo.
+              en tu cartera.
             </p>
           </div>
           <Link
@@ -110,7 +107,9 @@ export default async function ActivityHistoryPage({
         </header>
 
         <div className="mt-6">
-          <AppNavigation role={role} />
+          <AppNavigation
+            role={context.role}
+          />
         </div>
 
         <form
@@ -128,9 +127,9 @@ export default async function ActivityHistoryPage({
               <option value="call">Llamadas</option>
               <option value="email">Emails</option>
               <option value="meeting">Reuniones</option>
+              <option value="task">Tareas</option>
               <option value="note">Notas</option>
               <option value="other">Otros</option>
-              <option value="status_change">Cambios de etapa</option>
             </select>
           </label>
 
@@ -172,7 +171,7 @@ export default async function ActivityHistoryPage({
           <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-lg font-semibold">Actividad registrada</h2>
             <p className="nexo-muted text-sm">
-              {rows.length} registros
+              {visibleRows.length} registros
               {rows.length === 1000 ? " · máximo mostrado: 1.000" : ""}
             </p>
           </div>
@@ -188,15 +187,11 @@ export default async function ActivityHistoryPage({
             >
               No se pudo cargar el historial de actividad.
             </div>
-          ) : rows.length ? (
+          ) : visibleRows.length ? (
             <div className="space-y-3">
-              {rows.map((activity) => {
-                const contactName = activity.contact_id
-                  ? contactMap.get(activity.contact_id) ?? "Contacto eliminado"
-                  : "Contacto eliminado";
-                const opportunityTitle = activity.opportunity_id
-                  ? opportunityMap.get(activity.opportunity_id)
-                  : null;
+              {visibleRows.map((activity) => {
+                const contactName = activity.contactName ?? "Contacto eliminado";
+                const leadTitle = activity.leadTitle;
 
                 return (
                   <article
@@ -215,7 +210,7 @@ export default async function ActivityHistoryPage({
                         {activityLabels[activity.type] ?? activity.type}
                       </span>
                       <time className="nexo-muted text-xs">
-                        <LocalDateTime value={activity.occurred_at} />
+                        <LocalDateTime value={activityDate(activity)} />
                       </time>
                     </div>
 
@@ -223,9 +218,9 @@ export default async function ActivityHistoryPage({
                       {activity.subject}
                     </h3>
 
-                    {activity.body && (
+                    {activity.description && (
                       <p className="nexo-muted mt-2 whitespace-pre-wrap text-sm leading-6">
-                        {activity.body}
+                        {activity.description}
                       </p>
                     )}
 
@@ -233,10 +228,9 @@ export default async function ActivityHistoryPage({
                       className="mt-4 flex flex-wrap gap-x-5 gap-y-2 border-t pt-3 text-xs"
                       style={{ borderColor: "var(--line)" }}
                     >
-                      {activity.contact_id &&
-                      contactMap.has(activity.contact_id) ? (
+                      {activity.contactId ? (
                         <Link
-                          href={`/contacts/${activity.contact_id}`}
+                          href={`/contacts/${activity.contactId}`}
                           className="transition-colors hover:underline"
                           style={{ color: "var(--accent)" }}
                         >
@@ -248,17 +242,17 @@ export default async function ActivityHistoryPage({
                         </span>
                       )}
 
-                      {activity.opportunity_id && opportunityTitle ? (
+                      {activity.leadId && leadTitle ? (
                         <Link
-                          href={`/opportunities/${activity.opportunity_id}`}
+                          href={`/opportunities/${activity.leadId}`}
                           className="transition-colors hover:underline"
                           style={{ color: "var(--accent)" }}
                         >
-                          Oportunidad: {opportunityTitle}
+                          Lead: {leadTitle}
                         </Link>
-                      ) : activity.opportunity_id ? (
+                      ) : activity.leadId ? (
                         <span className="nexo-muted">
-                          Oportunidad asociada no disponible
+                          Lead asociado no disponible
                         </span>
                       ) : null}
                     </div>

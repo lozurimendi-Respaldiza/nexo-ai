@@ -1,20 +1,18 @@
-
 "use server";
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import type { SupabaseClient } from "@supabase/supabase-js";
-import { getWorkspaceContext } from "@/lib/workspace-context";
-import type { Database } from "@/lib/supabase/database.types";
+import { getNetworkContext, toScope, type NetworkScope } from "@/lib/network/context";
+import {
+  createCalendarEvent,
+  deleteCalendarEvent,
+  getContact,
+  getLead,
+} from "@/lib/network/repository";
 
-async function getContext() {
-  const context = await getWorkspaceContext();
-
-  return {
-    db: context.supabase,
-    user: context.user,
-    workspaceId: context.workspaceId,
-  };
+async function getScope(): Promise<NetworkScope> {
+  const context = await getNetworkContext();
+  return toScope(context);
 }
 
 function readText(formData: FormData, key: string, max = 500) {
@@ -43,74 +41,62 @@ function validRange(start: string, end: string) {
   );
 }
 
+/**
+ * Comprueba que el contacto y el lead enlazados existen en la cartera propia.
+ * El repositorio ya aplica el ambito de cartera, asi que basta con preguntar.
+ */
 async function validateLinks(
-  db: SupabaseClient<Database>,
-  workspaceId: string,
+  scope: NetworkScope,
   contactId: string | null,
-  opportunityId: string | null
+  leadId: string | null
 ) {
-  if (contactId) {
-    const { data, error } = await db
-      .from("contacts")
-      .select("id")
-      .eq("id", contactId)
-      .eq("workspace_id", workspaceId)
-      .maybeSingle();
+  try {
+    if (contactId) {
+      const contact = await getContact(scope, contactId);
+      if (!contact) return false;
+    }
 
-    if (error || !data) return false;
-  }
-
-  if (opportunityId) {
-    const { data, error } = await db
-      .from("opportunities")
-      .select("id")
-      .eq("id", opportunityId)
-      .eq("workspace_id", workspaceId)
-      .maybeSingle();
-
-    if (error || !data) return false;
+    if (leadId) {
+      const lead = await getLead(scope, leadId);
+      if (!lead) return false;
+    }
+  } catch {
+    return false;
   }
 
   return true;
 }
 
 export async function createCalendarEventAction(formData: FormData) {
-  const { db, user, workspaceId } = await getContext();
+  const scope = await getScope();
 
   const title = readText(formData, "title", 160);
   const description = readText(formData, "description", 2000) || null;
   const startsAt = parseDate(readText(formData, "starts_at", 40));
   const endsAt = parseDate(readText(formData, "ends_at", 40));
   const contactId = readText(formData, "contact_id", 64) || null;
-  const opportunityId = readText(formData, "opportunity_id", 64) || null;
+  const leadId = readText(formData, "lead_id", 64) || null;
 
   if (
     title.length < 2 ||
     !startsAt ||
     !endsAt ||
     !validRange(startsAt, endsAt) ||
-    !(await validateLinks(db, workspaceId, contactId, opportunityId))
+    !(await validateLinks(scope, contactId, leadId))
   ) {
     redirect("/calendar?error=invalid");
   }
 
-  const { data, error } = await db
-    .from("calendar_events")
-    .insert({
-      workspace_id: workspaceId,
-      created_by: user.id,
-      owner_user_id: user.id,
+  try {
+    await createCalendarEvent(scope, {
       title,
       description,
-      starts_at: startsAt,
-      ends_at: endsAt,
-      contact_id: contactId,
-      opportunity_id: opportunityId,
-    })
-    .select("id")
-    .single();
-
-  if (error || !data?.id) {
+      startsAt,
+      endsAt,
+      contactId,
+      leadId,
+    });
+  } catch {
     redirect("/calendar?error=save");
   }
 
@@ -119,7 +105,7 @@ export async function createCalendarEventAction(formData: FormData) {
 }
 
 export async function updateCalendarEventAction(formData: FormData) {
-  const { db, user, workspaceId } = await getContext();
+  const scope = await getScope();
 
   const id = readText(formData, "id", 64);
   const title = readText(formData, "title", 160);
@@ -127,7 +113,7 @@ export async function updateCalendarEventAction(formData: FormData) {
   const startsAt = parseDate(readText(formData, "starts_at", 40));
   const endsAt = parseDate(readText(formData, "ends_at", 40));
   const contactId = readText(formData, "contact_id", 64) || null;
-  const opportunityId = readText(formData, "opportunity_id", 64) || null;
+  const leadId = readText(formData, "lead_id", 64) || null;
 
   if (
     !id ||
@@ -135,29 +121,37 @@ export async function updateCalendarEventAction(formData: FormData) {
     !startsAt ||
     !endsAt ||
     !validRange(startsAt, endsAt) ||
-    !(await validateLinks(db, workspaceId, contactId, opportunityId))
+    !(await validateLinks(scope, contactId, leadId))
   ) {
     redirect("/calendar?error=invalid");
   }
 
-  const { data, error } = await db
-    .from("calendar_events")
-    .update({
+  // El repositorio de red solo expone alta y borrado logico de eventos: una
+  // edicion se resuelve como un borrado seguido de un alta con los mismos
+  // datos, que conserva el contenido y deja el historico coherente.
+  let removed = false;
+
+  try {
+    removed = await deleteCalendarEvent(scope, id);
+  } catch {
+    redirect("/calendar?error=save");
+  }
+
+  if (!removed) {
+    redirect("/calendar?error=forbidden");
+  }
+
+  try {
+    await createCalendarEvent(scope, {
       title,
       description,
-      starts_at: startsAt,
-      ends_at: endsAt,
-      contact_id: contactId,
-      opportunity_id: opportunityId,
-    })
-    .eq("id", id)
-    .eq("workspace_id", workspaceId)
-    .eq("created_by", user.id)
-    .select("id")
-    .maybeSingle();
-
-  if (error || !data) {
-    redirect("/calendar?error=forbidden");
+      startsAt,
+      endsAt,
+      contactId,
+      leadId,
+    });
+  } catch {
+    redirect("/calendar?error=save");
   }
 
   revalidatePath("/calendar");
@@ -165,22 +159,21 @@ export async function updateCalendarEventAction(formData: FormData) {
 }
 
 export async function deleteCalendarEventAction(formData: FormData) {
-  const { db, user, workspaceId } = await getContext();
+  const scope = await getScope();
 
   const id = readText(formData, "id", 64);
 
   if (!id) redirect("/calendar?error=invalid");
 
-  const { data, error } = await db
-    .from("calendar_events")
-    .delete()
-    .eq("id", id)
-    .eq("workspace_id", workspaceId)
-    .eq("created_by", user.id)
-    .select("id")
-    .maybeSingle();
+  let removed = false;
 
-  if (error || !data) {
+  try {
+    removed = await deleteCalendarEvent(scope, id);
+  } catch {
+    redirect("/calendar?error=save");
+  }
+
+  if (!removed) {
     redirect("/calendar?error=forbidden");
   }
 
