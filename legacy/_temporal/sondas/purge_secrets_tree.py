@@ -43,17 +43,17 @@ def scrub_text(text):
     for pattern in PATTERNS:
         if pattern.pattern.startswith("eyJ"):
             text = pattern.sub("JWT_PURGADA_EN_EL_HISTORIAL", text)
-        else:
-            prefix = pattern.pattern.split("_")[0] + "_"
-            text = pattern.sub(MARKERS.get(prefix, "CREDENCIAL_PURGADA"), text)
+            continue
+        for prefix, marker in MARKERS.items():
+            text = re.sub(prefix + r"[A-Za-z0-9_\-]{20,}", marker, text)
     return text
 
 
 def main():
-    if len(sys.argv) < 2:
-        raise SystemExit("Falta la ruta del arbol a limpiar.")
-
-    root = sys.argv[1]
+    # `git filter-branch --tree-filter` ejecuta este script con el directorio
+    # de trabajo en el checkout temporal del commit, que es justo lo que hay
+    # que sanear. Si no se pasa ruta, se opera sobre el directorio actual.
+    root = sys.argv[1] if len(sys.argv) > 1 else os.getcwd()
     changed = 0
 
     for current, _dirs, files in os.walk(root):
