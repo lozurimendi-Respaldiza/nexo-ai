@@ -189,10 +189,27 @@ pantallas de contactos, leads, tablero, dashboard, actividad, calendario, NBA,
 objeciones, plantillas, socios y onboarding leen y escriben a través del
 repositorio, y `NEXT_PUBLIC_*` apunta al proyecto B.
 
-Pendiente conocido: la rotación de la clave de servidor del proyecto B (el
-paso manual está en el panel de Supabase y el resto es
-`node scripts/install_secret_key_b.mjs`), la gestión de roles de administrador
-y el empaquetado de la aplicación (Fase 5) siguen fuera de alcance.
+Pendiente conocido: la gestión de roles de administrador y el empaquetado de
+la aplicación (Fase 5) siguen fuera de alcance.
+
+### Rotación de la clave de servidor
+
+La clave de servidor del proyecto B ya está rotada. La rotación **no depende
+del portapapeles**: `node scripts/install_secret_key_b.mjs --create` genera la
+clave en el propio proyecto mediante la Management API, comprueba que
+responde antes de tocar nada, la instala en `.env.local` y retira la
+anterior.
+
+```
+node scripts/install_secret_key_b.mjs --create      # generada en B (recomendado)
+node scripts/install_secret_key_b.mjs --interactive # teclea a teclea, sin eco
+node scripts/install_secret_key_b.mjs              # desde el portapapeles
+```
+
+En cualquier fallo se restaura `.env.local` y no se toca el proyecto. Ningún
+valor de credencial se imprime: las salidas solo muestran longitudes y
+prefijos enmascarados. El script también sirve para diagnosticar con
+`node scripts/diagnose_clipboard_key_b.mjs`.
 
 Aviso operativo: los proyectos Supabase gratuitos se pausan tras 7 días sin
 uso, y un proyecto pausado deja de resolver DNS. Se reanuda con

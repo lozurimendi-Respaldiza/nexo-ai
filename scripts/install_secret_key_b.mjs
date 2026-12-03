@@ -7,7 +7,8 @@
 // hace todo lo demas:
 //
 //   1. Lee la clave nueva: del portapapeles, de NEW_SUPABASE_SECRET_KEY o del
-//      terminal con `--interactive` (sin eco).
+//      terminal con `--interactive` (sin eco). Con `--create` la clave se
+//      genera sola en este proyecto mediante la Management API.
 //   2. Comprueba que la clave nueva responde en ESTE proyecto.
 //   3. La instala en `.env.local` sustituyendo a la anterior.
 //   4. Retira la clave anterior del proyecto.
@@ -18,8 +19,9 @@
 // Ningun valor de credencial se imprime.
 //
 // Uso:
-//   node scripts/install_secret_key_b.mjs              (portapapeles)
+//   node scripts/install_secret_key_b.mjs --create      (genera la clave en B)
 //   node scripts/install_secret_key_b.mjs --interactive (tecla a tecla)
+//   node scripts/install_secret_key_b.mjs              (portapapeles)
 //   $env:NEW_SUPABASE_SECRET_KEY='sb_secret_...'; node scripts/install_secret_key_b.mjs
 // ===========================================================================
 
@@ -33,6 +35,7 @@ const ENV_FILE = path.join(process.cwd(), ".env.local");
 const API = "https://api.supabase.com/v1";
 const WANT_INTERACTIVE =
   process.argv.includes("--interactive") || process.argv.includes("-i");
+const WANT_CREATE = process.argv.includes("--create");
 
 /** Error interno: corta el proceso con un codigo y un mensaje ya impreso. */
 class Abort extends Error {
@@ -135,11 +138,117 @@ async function main() {
 
   const currentKey = env.SUPABASE_SECRET_KEY_PROJECT_B || env.SUPABASE_SECRET_KEY;
 
+  /** Llamada a la Management API de Supabase. */
+  async function api(pathname, options = {}) {
+    const response = await fetch(`${API}${pathname}`, {
+      method: options.method || "GET",
+      headers: {
+        Authorization: `Bearer ${PAT}`,
+        "Content-Type": "application/json",
+        "User-Agent": "node",
+      },
+      body: options.body ? JSON.stringify(options.body) : undefined,
+    });
+    const text = await response.text();
+    if (!response.ok) {
+      const error = new Error(`API ${response.status}: ${scrub(text)}`);
+      error.status = response.status;
+      throw error;
+    }
+    return text ? JSON.parse(text) : null;
+  }
+
+  /** Comprueba si una clave responde con permisos de administracion. */
+  async function probe(key) {
+    try {
+      const response = await fetch(
+        `https://${REF}.supabase.co/auth/v1/admin/users?per_page=1`,
+        {
+          headers: {
+            apikey: key,
+            Authorization: `Bearer ${key}`,
+            "User-Agent": "node",
+          },
+        },
+      );
+      return { status: response.status, body: scrub(await response.text()), error: null };
+    } catch (error) {
+      return { status: 0, body: "", error: error.message };
+    }
+  }
+
   // --- 1. Obtener la clave nueva ------------------------------------------
   let newKey = "";
   let source = "";
+  let createdKeyId = "";
 
-  if (process.env.NEW_SUPABASE_SECRET_KEY) {
+  if (WANT_CREATE) {
+    // La Management API permite crear la clave en el propio proyecto y
+    // devolverla en claro con ?reveal=true. Es la via mas fiable: el
+    // portapapeles se sobrescribe y la clave siempre es del proyecto correcto.
+    const name = `nexus_network_crm_rot_${Date.now().toString(36).slice(-6)}`;
+    const attempts = [
+      { body: { type: "secret", name, description: "Rotacion de clave de servidor (NEXUS NETWORK CRM)" } },
+      {
+        body: {
+          type: "secret",
+          name,
+          description: "Rotacion de clave de servidor (NEXUS NETWORK CRM)",
+          secret_jwt_template: { role: "service_role" },
+        },
+      },
+    ];
+
+    for (const attempt of attempts) {
+      let created;
+      try {
+        created = await api(`/projects/${REF}/api-keys?reveal=true`, {
+          method: "POST",
+          body: attempt.body,
+        });
+      } catch (error) {
+        console.error(`  No se ha podido crear la clave: ${error.message}`);
+        continue;
+      }
+
+      const value = String(created?.api_key ?? "");
+      if (!value.startsWith("sb_secret_")) {
+        console.error(
+          "  La API ha devuelto un valor que no es una clave de servidor. Se aborta.",
+        );
+        continue;
+      }
+
+      createdKeyId = String(created?.id ?? "");
+      const check = await probe(value);
+      if (check.status === 200) {
+        newKey = value;
+        source = `Management API (${name})`;
+        break;
+      }
+
+      // La clave existe pero no tiene permisos: se borra y se reintenta con
+      // la plantilla de rol service_role.
+      console.error(
+        `  La clave creada no responde (HTTP ${check.status}). Se descarta y se reintenta.`,
+      );
+      if (createdKeyId) {
+        await api(`/projects/${REF}/api-keys/${createdKeyId}`, { method: "DELETE" }).catch(
+          () => {},
+        );
+        createdKeyId = "";
+      }
+    }
+
+    if (!newKey) {
+      console.error(
+        "\nNo se ha podido generar una clave de servidor utilizable en el proyecto.\n" +
+          "  Revisa que el token de la Management API tenga el permiso secrets:write\n" +
+          "  y que el proyecto no este en un plan que bloquee la plantilla service_role.",
+      );
+      throw new Abort(1);
+    }
+  } else if (process.env.NEW_SUPABASE_SECRET_KEY) {
     newKey = String(process.env.NEW_SUPABASE_SECRET_KEY).trim();
     source = "variable de entorno";
   } else if (WANT_INTERACTIVE && process.stdin.isTTY) {
@@ -183,24 +292,6 @@ async function main() {
   }
 
   // --- 2. Comprobar la clave nueva ANTES de tocar nada ---------------------
-  async function probe(key) {
-    try {
-      const response = await fetch(
-        `https://${REF}.supabase.co/auth/v1/admin/users?per_page=1`,
-        {
-          headers: {
-            apikey: key,
-            Authorization: `Bearer ${key}`,
-            "User-Agent": "node",
-          },
-        },
-      );
-      return { status: response.status, body: scrub(await response.text()), error: null };
-    } catch (error) {
-      return { status: 0, body: "", error: error.message };
-    }
-  }
-
   const before = await probe(newKey);
   if (before.status !== 200) {
     console.error("La clave nueva no responde en el proyecto. No se toca nada.");
@@ -250,30 +341,13 @@ async function main() {
   console.log("Verificado: la clave nueva responde correctamente.");
 
   // --- 4. Retirar la anterior ------------------------------------------------
-  async function api(pathname, options = {}) {
-    const response = await fetch(`${API}${pathname}`, {
-      method: options.method || "GET",
-      headers: {
-        Authorization: `Bearer ${PAT}`,
-        "Content-Type": "application/json",
-        "User-Agent": "node",
-      },
-      body: options.body ? JSON.stringify(options.body) : undefined,
-    });
-    const text = await response.text();
-    if (!response.ok) {
-      throw new Error(`API ${response.status}: ${text.slice(0, 300)}`);
-    }
-    return text ? JSON.parse(text) : null;
-  }
-
-  const keys = await api(`/projects/${REF}/api-keys`);
-  const old = (Array.isArray(keys) ? keys : [])
-    .filter((item) => item.type === "secret")
-    .find((item) => {
-      const visible = String(item.api_key ?? "").replace(/[·.]+$/, "");
-      return visible.length > 0 && currentKey.startsWith(visible);
-    });
+  // Con ?reveal=true la API devuelve el valor completo, de modo que la clave
+  // anterior se identifica por igualdad exacta y no por prefijo enmascarado.
+  const keys = await api(`/projects/${REF}/api-keys?reveal=true`);
+  const secretKeys = (Array.isArray(keys) ? keys : []).filter(
+    (item) => item.type === "secret",
+  );
+  const old = secretKeys.find((item) => String(item.api_key ?? "") === currentKey);
 
   if (!old) {
     console.warn(

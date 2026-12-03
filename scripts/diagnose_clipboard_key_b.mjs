@@ -36,6 +36,8 @@ function scrub(text) {
     .replace(/sb_secret_[A-Za-z0-9_\-]+/g, "sb_secret_***")
     .replace(/sb_publishable_[A-Za-z0-9_\-]+/g, "sb_publishable_***")
     .replace(/eyJ[A-Za-z0-9_\-\.]+/g, "jwt:***")
+    // Cualquier token largo sin prefijo conocido tambien se enmascara.
+    .replace(/\b[A-Za-z0-9_\-]{40,}\b/g, "token:***")
     .slice(0, 220)
     .replace(/\s+/g, " ");
 }
@@ -73,7 +75,12 @@ async function probe(url, key, label) {
     if (response.status !== 200 && response.status !== 201) console.log(`      -> ${text}`);
     return response.status;
   } catch (error) {
-    console.log(`  ERROR · ${label} · ${error.message}`);
+    // El mensaje de undici puede incluir el valor de la cabecera enviada:
+    // se elimina el valor entrecomillado antes de mostrarlo.
+    const safe = scrub(
+      String(error.message).replace(/Headers\.append:\s*"[^"]*"/g, 'Headers.append: "<valor omitido>"'),
+    );
+    console.log(`  ERROR · ${label} · ${safe}`);
     return 0;
   }
 }
