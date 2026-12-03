@@ -19,6 +19,7 @@ MIGRATIONS = [
     "20261203150000_app_entities.sql",
     "20261203160000_bootstrap_network.sql",
     "20261203170000_partner_invitations.sql",
+    "20261203180000_objections_and_templates.sql",
 ]
 
 HEADER = """-- ===========================================================================

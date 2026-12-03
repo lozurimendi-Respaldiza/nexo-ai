@@ -8,7 +8,7 @@ import {
 } from "@/app/contacts/actions";
 import { DeleteContactButton } from "@/app/contacts/delete-contact-button";
 import { getNetworkContext, toScope } from "@/lib/network/context";
-import { getContact, listActivities } from "@/lib/network/repository";
+import { getContact, listActivities, listActivityTemplates } from "@/lib/network/repository";
 import type { ActivityView } from "@/lib/network/repository";
 import { contactStatusLabel, verticalLabel } from "@/lib/network/verticals";
 
@@ -19,6 +19,7 @@ type ContactDetailProps = {
     activityCreated?: string;
     activityError?: string;
     error?: string;
+    template?: string;
   }>;
 };
 
@@ -67,6 +68,13 @@ export default async function ContactDetailPage({
   } catch {
     activitiesError = true;
   }
+
+  // Plantillas de actividad: las propias y las compartidas por la red. Solo
+  // aportan el texto del guion.
+  const templates = await listActivityTemplates(scope);
+  const selectedTemplate = templates.find(
+    (template) => template.id === query.template,
+  );
 
   const deleteAction = deleteContactAction.bind(null, id);
   const addActivityAction = createContactActivityAction.bind(null, id);
@@ -347,6 +355,41 @@ export default async function ContactDetailPage({
               Añade una interacción al historial de este contacto.
             </p>
 
+            {templates.length ? (
+              <form
+                method="get"
+                className="nexo-card mt-4 flex flex-wrap items-end gap-3 rounded-xl p-4"
+              >
+                <label className="text-sm">
+                  Partir de una plantilla
+                  <select
+                    name="template"
+                    defaultValue={selectedTemplate?.id ?? ""}
+                    className="nexo-field mt-1 block min-w-56 rounded-lg px-3 py-2.5 text-sm"
+                  >
+                    <option value="">Sin plantilla</option>
+                    {templates.map((template) => (
+                      <option key={template.id} value={template.id}>
+                        {template.isOwn ? "" : "(red) "}
+                        {template.title}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <button
+                  type="submit"
+                  className="rounded-lg border px-4 py-2.5 text-sm font-semibold transition-colors"
+                  style={{
+                    borderColor: "var(--accent)",
+                    backgroundColor: "var(--accent-soft)",
+                    color: "var(--accent)",
+                  }}
+                >
+                  Cargar guion
+                </button>
+              </form>
+            ) : null}
+
             <form
               action={addActivityAction}
               className="nexo-card mt-4 space-y-4 rounded-xl p-5"
@@ -355,7 +398,7 @@ export default async function ContactDetailPage({
                 Tipo
                 <select
                   name="type"
-                  defaultValue="call"
+                  defaultValue={selectedTemplate?.activityType ?? "call"}
                   className="nexo-field mt-1 w-full rounded-lg px-3 py-2.5 text-sm"
                 >
                   <option value="call">Llamada</option>
@@ -373,6 +416,7 @@ export default async function ContactDetailPage({
                   name="subject"
                   required
                   maxLength={160}
+                  defaultValue={selectedTemplate?.subject ?? ""}
                   className="nexo-field mt-1 w-full rounded-lg px-3 py-2.5 text-sm"
                   placeholder="Ej. Primera llamada de seguimiento"
                 />
@@ -384,6 +428,7 @@ export default async function ContactDetailPage({
                   name="description"
                   rows={4}
                   maxLength={5000}
+                  defaultValue={selectedTemplate?.body ?? ""}
                   className="nexo-field mt-1 w-full rounded-lg px-3 py-2.5 text-sm"
                   placeholder="Resumen de la conversación, acuerdos o próximos pasos..."
                 />

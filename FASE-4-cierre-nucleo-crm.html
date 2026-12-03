@@ -1,0 +1,664 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>NEXUS NETWORK CRM · Cierre del núcleo CRM</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display&family=Outfit:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+<style>
+  :root{
+    --bg:#f7f5f0;
+    --card:#ffffff;
+    --line:#e9e3d6;
+    --line-soft:#f1ece1;
+    --primary:#2f6f5e;
+    --primary-soft:rgba(47,111,94,.08);
+    --primary-mid:rgba(47,111,94,.20);
+    --ink:#14171e;
+    --body:#3a4256;
+    --muted:#7c7a72;
+    --warn:#b06367;
+    --warn-soft:rgba(176,99,103,.10);
+    --radius:16px;
+  }
+  *{box-sizing:border-box;}
+  html,body{margin:0;padding:0;}
+  body{
+    background:var(--bg);
+    color:var(--body);
+    font-family:'Outfit',system-ui,sans-serif;
+    font-size:16px;
+    line-height:1.6;
+    -webkit-font-smoothing:antialiased;
+  }
+  .wrap{max-width:1080px;margin:0 auto;padding:56px 24px 96px;}
+  h1,h2,h3{font-family:'DM Serif Display',Georgia,serif;font-weight:400;color:var(--ink);letter-spacing:-.005em;}
+  h1{font-size:clamp(30px,4.6vw,46px);line-height:1.12;margin:0 0 14px;}
+  h2{font-size:clamp(22px,2.8vw,29px);line-height:1.2;margin:0 0 6px;}
+  h3{font-size:18px;margin:0 0 4px;}
+  p{margin:0 0 12px;}
+  .lede{font-size:18px;max-width:64ch;margin-bottom:10px;}
+  .muted{color:var(--muted);font-size:14px;}
+  code,.mono{font-family:'JetBrains Mono',monospace;}
+  .kicker{
+    font-family:'JetBrains Mono',monospace;font-size:12px;letter-spacing:.14em;
+    text-transform:uppercase;color:var(--primary);margin-bottom:14px;
+  }
+  .hero{border-bottom:1px solid var(--line);padding-bottom:40px;margin-bottom:52px;}
+  .verdict{
+    display:inline-flex;align-items:center;gap:10px;
+    background:var(--primary-soft);color:var(--primary);
+    border:1px solid var(--primary-mid);
+    border-radius:999px;padding:7px 16px;font-size:14px;font-weight:500;margin-bottom:22px;
+  }
+  .verdict svg{width:16px;height:16px;}
+  section{margin-bottom:60px;}
+  .sec-head{display:flex;align-items:flex-start;gap:14px;margin-bottom:24px;}
+  .sec-head .ic{
+    flex:0 0 auto;width:34px;height:34px;border-radius:9px;
+    background:var(--primary-soft);color:var(--primary);
+    display:flex;align-items:center;justify-content:center;margin-top:2px;
+  }
+  .sec-head .ic svg{width:18px;height:18px;}
+  .card{
+    background:var(--card);border:1px solid var(--line);border-radius:var(--radius);
+    padding:26px;box-shadow:0 2px 8px rgba(0,0,0,.04);
+  }
+  .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:26px;}
+  @media(max-width:760px){.stats{grid-template-columns:repeat(2,1fr);}}
+  .stat{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px 16px;}
+  .stat .n{font-family:'DM Serif Display',serif;font-size:32px;color:var(--primary);line-height:1;}
+  .stat .l{font-size:13px;color:var(--muted);margin-top:6px;}
+
+  .layout{display:grid;grid-template-columns:1.25fr 1fr;gap:18px;align-items:start;}
+  @media(max-width:900px){.layout{grid-template-columns:1fr;}}
+
+  /* Flujo de etapas */
+  .flow{display:flex;flex-wrap:wrap;align-items:center;gap:10px;}
+  .flow-step{
+    display:flex;align-items:center;gap:9px;
+    background:var(--card);border:1px solid var(--line);border-radius:999px;
+    padding:9px 16px 9px 12px;font-size:14px;color:var(--ink);
+  }
+  .flow-step .dot{
+    width:22px;height:22px;border-radius:50%;
+    display:flex;align-items:center;justify-content:center;
+    background:var(--primary-soft);color:var(--primary);
+  }
+  .flow-step .dot svg{width:13px;height:13px;}
+  .flow-step.on{border-color:var(--primary-mid);background:var(--primary-soft);}
+  .flow-arrow{color:var(--muted);}
+
+  /* Reglas del modelo */
+  .rules{list-style:none;margin:0;padding:0;}
+  .rules li{
+    display:flex;gap:12px;padding:11px 0;border-bottom:1px dashed var(--line);
+    font-size:14.5px;
+  }
+  .rules li:last-child{border-bottom:0;}
+  .rules svg{width:17px;height:17px;flex:0 0 auto;color:var(--primary);margin-top:3px;}
+  .rules .warn-ic{color:var(--warn);}
+
+  /* Tabla */
+  table{width:100%;border-collapse:collapse;font-size:14.5px;}
+  th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line-soft);vertical-align:top;}
+  th{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);font-weight:600;}
+  tbody tr:last-child td{border-bottom:0;}
+  td.mono{font-size:13.5px;}
+
+  /* Matriz de privacidad */
+  .matrix-wrap{overflow-x:auto;}
+  .matrix{min-width:660px;}
+  .matrix th.rot{font-size:11.5px;line-height:1.35;}
+  .cell-yes{color:var(--primary);font-weight:600;}
+  .cell-no{color:var(--muted);}
+  .cell-yes svg,.cell-no svg{width:16px;height:16px;vertical-align:-3px;margin-right:6px;}
+  .tabs{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px;}
+  .tab{
+    border:1px solid var(--line);background:var(--card);color:var(--body);
+    border-radius:999px;padding:7px 15px;font-size:14px;cursor:pointer;
+    font-family:inherit;transition:all .18s ease;
+  }
+  .tab:hover{border-color:var(--primary-mid);color:var(--primary);}
+  .tab.on{background:var(--primary);border-color:var(--primary);color:#fff;}
+
+  /* Bench */
+  .bench{display:grid;grid-template-columns:200px 1fr 92px;gap:12px;align-items:center;padding:7px 0;}
+  .bench-track{height:16px;background:var(--line-soft);border-radius:6px;overflow:hidden;}
+  .bench-fill{height:100%;background:var(--primary);border-radius:6px;}
+  .bench-val{font-family:'JetBrains Mono',monospace;font-size:13px;color:var(--ink);text-align:right;}
+  .bench-label{font-size:14.5px;color:var(--ink);}
+
+  /* Métrica: fórmulas */
+  .metric-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:14px;}
+  @media(max-width:760px){.metric-grid{grid-template-columns:1fr;}}
+  .metric{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;}
+  .metric .t{font-size:13px;color:var(--muted);letter-spacing:.04em;text-transform:uppercase;}
+  .metric .f{font-family:'JetBrains Mono',monospace;font-size:13.5px;color:var(--primary);margin:8px 0 6px;}
+  .metric .d{font-size:14px;}
+
+  /* Cobertura de la previsión: anillo */
+  .coverage{display:flex;align-items:center;gap:22px;flex-wrap:wrap;}
+  .ring{position:relative;width:132px;height:132px;flex:0 0 auto;}
+  .ring svg{transform:rotate(-90deg);}
+  .ring .center{
+    position:absolute;inset:0;display:flex;flex-direction:column;
+    align-items:center;justify-content:center;
+  }
+  .ring .center b{font-family:'DM Serif Display',serif;font-size:28px;color:var(--ink);line-height:1;}
+  .ring .center span{font-size:12px;color:var(--muted);}
+
+  /* Timeline de fases */
+  .timeline{list-style:none;padding:0;margin:0;position:relative;}
+  .timeline::before{content:"";position:absolute;left:8px;top:6px;bottom:6px;width:2px;background:var(--primary);opacity:.35;}
+  .timeline li{position:relative;padding:0 0 26px 32px;}
+  .timeline li::before{
+    content:"";position:absolute;left:2px;top:4px;width:14px;height:14px;border-radius:50%;
+    background:var(--bg);border:2px solid var(--primary);
+  }
+  .timeline li.done::before{background:var(--primary);}
+  .timeline li.pending::before{border-color:var(--muted);}
+  .timeline .when{font-family:'JetBrains Mono',monospace;font-size:12px;color:var(--muted);}
+  .timeline strong{color:var(--ink);font-weight:600;}
+
+  .callout{
+    background:var(--warn-soft);border:1px solid rgba(176,99,103,.28);
+    border-radius:14px;padding:20px 22px;
+  }
+  .callout h3{color:var(--warn);font-size:16px;}
+  .callout ol{margin:10px 0 0;padding-left:20px;font-size:14.5px;}
+  .callout li{margin-bottom:6px;}
+  .callout code{font-size:13px;background:#fff;padding:2px 6px;border-radius:5px;border:1px solid var(--line);}
+
+  footer{border-top:1px solid var(--line);padding-top:22px;color:var(--muted);font-size:13.5px;}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header class="hero">
+    <p class="kicker">Nexus Network CRM · Fase 4</p>
+    <div class="verdict">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+      Núcleo CRM cerrado: 77 reglas verificadas contra el servidor real
+    </div>
+    <h1>El núcleo CRM ya está completo</h1>
+    <p class="lede">
+      La Fase 1 se cierra con las dos entidades que faltaban —objeciones
+      comerciales y plantillas de actividad— y con un dashboard que calcula
+      métricas de verdad sobre la cartera de cada socio. Nada de esto ha
+      funcionado "en theory": cada regla está comprobada contra el proyecto B.
+    </p>
+    <p class="muted">
+      La privacidad no ha cambiado: sigue siendo una regla del servidor. Un
+      socio no ve la cartera de otro, ni siquiera las nuevas objeciones, ni
+      aunque sea el titular de la red.
+    </p>
+  </header>
+
+  <section>
+    <div class="stats">
+      <div class="stat"><div class="n">2</div><div class="l">entidades nuevas en el esquema</div></div>
+      <div class="stat"><div class="n">3</div><div class="l">pantallas nuevas en la app</div></div>
+      <div class="stat"><div class="n">77</div><div class="l">reglas en verde en el servidor</div></div>
+      <div class="stat"><div class="n">56</div><div class="l">pruebas automáticas superadas</div></div>
+    </div>
+
+    <div class="layout">
+      <div class="card">
+        <h3>Qué se ha construido en este cierre</h3>
+        <p class="muted">Tres piezas que comparten la misma idea: lo que el socio ve es lo suyo, y lo que no está, no se inventa.</p>
+        <ul class="rules">
+          <li>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/></svg>
+            <span><b>Objeciones comerciales</b> — el motivo por el que una operación no avanza: precio, confianza, competencia, momento, decisor. Se registra, se resuelve o se descarta, y queda la fecha y el responsable.</span>
+          </li>
+          <li>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16v16H4z"/><path d="M4 9h16M9 20V9"/></svg>
+            <span><b>Plantillas de actividad</b> — el guion que se repite en cada llamada o email. Se puede compartir con la red: se comparte el texto, nunca una cartera.</span>
+          </li>
+          <li>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M7 15l4-5 3 3 5-7"/></svg>
+            <span><b>Dashboard con métricas reales</b> — previsión ponderada, valor de cartera, conversión sobre cerradas, tareas vencidas y reparto por etapa, todo calculado en código puro y probado.</span>
+          </li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <h3>Reglas del modelo</h3>
+        <p class="muted">Las que hacen que los números signifiquen algo.</p>
+        <ul class="rules">
+          <li>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></svg>
+            <span>Sin puntuación no hay previsión: solo suma lo que está puntuado.</span>
+          </li>
+          <li>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></svg>
+            <span>Sin importe estimado no hay valor de cartera.</span>
+          </li>
+          <li>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></svg>
+            <span>La conversión se mide sobre las oportunidades cerradas, no sobre todas.</span>
+          </li>
+          <li>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="warn-ic"><path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/></svg>
+            <span>La base de datos impide una objeción resuelta sin fecha de resolución.</span>
+          </li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="sec-head">
+      <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a10 10 0 1 0 10 10"/><path d="M12 2v10l8 8"/></svg></div>
+      <div>
+        <h2>El ciclo de una objeción</h2>
+        <p class="muted">Vive en la cartera de quien la registra, y su cierre queda firmado.</p>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="flow">
+        <span class="flow-step on">
+          <span class="dot"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></span>
+          Abierta
+        </span>
+        <span class="flow-arrow">→</span>
+        <span class="flow-step">
+          <span class="dot"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m20 6-11 11-5-5"/></svg></span>
+          Resuelta
+        </span>
+        <span class="flow-arrow">o</span>
+        <span class="flow-step">
+          <span class="dot"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg></span>
+          Descartada
+        </span>
+      </div>
+
+      <div class="matrix-wrap" style="margin-top:26px;">
+        <table>
+          <thead>
+            <tr>
+              <th>Campo</th>
+              <th>Qué guarda</th>
+              <th>Regla</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td class="mono">category</td>
+              <td>Precio, confianza, competencia, momento, no lo necesita, falta el decisor, otro</td>
+              <td>Catálogo cerrado: 7 valores, los mismos en la base de datos y en el formulario</td>
+            </tr>
+            <tr>
+              <td class="mono">severity</td>
+              <td>Baja, media, alta</td>
+              <td>Ordena la urgencia, no el acceso</td>
+            </tr>
+            <tr>
+              <td class="mono">contact_id / lead_id</td>
+              <td>El contacto o la oportunidad afectados</td>
+              <td>Opcionales; si se rellenan, pertenecen a la misma cartera</td>
+            </tr>
+            <tr>
+              <td class="mono">resolved_at / resolved_by</td>
+              <td>Cuándo y quién cerró la objeción</td>
+              <td>La base de datos exige que existan a la vez que el estado no sea «abierta»</td>
+            </tr>
+            <tr>
+              <td class="mono">partner_id</td>
+              <td>La cartera propietaria</td>
+              <td>Nadie escribe fuera de su cartera: ni el frontend ni otro socio</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="sec-head">
+      <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 13.5 15.4 6.5M8.6 10.5l6.8 7"/></svg></div>
+      <div>
+        <h2>Compartir un guion no es compartir una cartera</h2>
+        <p class="muted">La distinction más importante de la Fase 1, y la que la hace segura por construcción.</p>
+      </div>
+    </div>
+
+    <div class="layout">
+      <div class="card">
+        <h3>Lo que sí cruza la red</h3>
+        <p class="muted">El texto del guion: el título, el tipo de actividad y el cuerpo que el socio escribe.</p>
+        <div style="margin-top:18px;padding:16px 18px;background:var(--primary-soft);border:1px solid var(--primary-mid);border-radius:12px;">
+          <p class="mono" style="margin:0;font-size:13.5px;color:var(--primary);">"Buenos días, quería saber si tenéis la propuesta a la vista."</p>
+          <p class="muted" style="margin:8px 0 0;">Plantilla compartida · legible por toda la red · editable solo por quien la escribió</p>
+        </div>
+        <ul class="rules" style="margin-top:18px;">
+          <li>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+            <span>Un socio ve la plantilla compartida de otro socio, porque es texto, no datos de cliente.</span>
+          </li>
+          <li>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+            <span>El texto se copia al registrar la actividad: el contacto y la oportunidad los elige quien registra.</span>
+          </li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <h3>Lo que no cruza nunca</h3>
+        <p class="muted">Los datos del cliente siguen siendo de su dueño, aunque use el guion de otro.</p>
+        <ul class="rules" style="margin-top:8px;">
+          <li>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="warn-ic"><path d="M18 6 6 18M6 6l12 12"/></svg>
+            <span>Los contactos, oportunidades, tareas y actividad de otro socio.</span>
+          </li>
+          <li>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="warn-ic"><path d="M18 6 6 18M6 6l12 12"/></svg>
+            <span>Las objeciones de otro socio, resueltas o no.</span>
+          </li>
+          <li>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="warn-ic"><path d="M18 6 6 18M6 6l12 12"/></svg>
+            <span>La plantilla privada de otro socio.</span>
+          </li>
+          <li>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="warn-ic"><path d="M18 6 6 18M6 6l12 12"/></svg>
+            <span>La edición o el borrado de la plantilla de otro: comprobados en vivo, la fila no cambia.</span>
+          </li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="sec-head">
+      <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M7 15l4-5 3 3 5-7"/></svg></div>
+      <div>
+        <h2>El dashboard dice la verdad</h2>
+        <p class="muted">Las métricas se calculan en un módulo puro y probado, no en la vista.</p>
+      </div>
+    </div>
+
+    <div class="layout">
+      <div class="card">
+        <div class="coverage">
+          <div class="ring">
+            <svg width="132" height="132" viewBox="0 0 132 132">
+              <circle cx="66" cy="66" r="54" fill="none" stroke="var(--line-soft)" stroke-width="14"/>
+              <circle cx="66" cy="66" r="54" fill="none" stroke="var(--primary)" stroke-width="14" stroke-linecap="round" stroke-dasharray="203 339"/>
+            </svg>
+            <div class="center"><b>60%</b><span>cobertura</span></div>
+          </div>
+          <div style="flex:1;min-width:220px;">
+            <h3>La previsión se declara incompleta cuando lo está</h3>
+            <p class="muted">
+              De 10 oportunidades abiertas, 6 tienen puntuación. La previsión
+              ponderada solo suma esas 6, y el panel dice cuál es la cobertura en
+              lugar de enseñar una cifra cerrada que no existe.
+            </p>
+            <p class="muted" style="margin-bottom:0;">
+              Los ejemplos de esta cifra son ilustrativos: en la app el número
+              sale de la cartera real de cada socio.
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <div class="metric-grid">
+        <div class="metric">
+          <div class="t">Previsión ponderada</div>
+          <div class="f">Σ (importe × puntuación / 100)</div>
+          <div class="d">Solo cuenta lo que tiene puntuación e importe.</div>
+        </div>
+        <div class="metric">
+          <div class="t">Valor de cartera</div>
+          <div class="f">Σ importes de las abiertas</div>
+          <div class="d">Las ganadas y perdidas salen del cálculo.</div>
+        </div>
+        <div class="metric">
+          <div class="t">Conversión</div>
+          <div class="f">ganadas / (ganadas + perdidas)</div>
+          <div class="d">Sobre cerradas; si no hay, se muestra "sin datos".</div>
+        </div>
+        <div class="metric">
+          <div class="t">Tareas</div>
+          <div class="f">pendientes · vencidas</div>
+          <div class="d">Vencida es la que pasó su fecha y sigue abierta.</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="sec-head">
+      <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></div>
+      <div>
+        <h2>La matriz de privacidad, comprobada en vivo</h2>
+        <p class="muted">Cambia de punto de vista: qué ve cada rol en cada momento.</p>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="tabs" role="tablist" aria-label="Punto de vista">
+        <button class="tab on" data-view="socio" type="button">Como socio</button>
+        <button class="tab" data-view="titular" type="button">Como titular de la red</button>
+      </div>
+
+      <div class="matrix-wrap">
+        <table class="matrix" id="matrix">
+          <thead>
+            <tr>
+              <th>Recurso</th>
+              <th class="rot view-socio">Tu propia cartera</th>
+              <th class="rot view-socio">La cartera de otro socio</th>
+              <th class="rot view-titular">Tu propia cartera</th>
+              <th class="rot view-titular">La cartera de un socio</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Contactos</td>
+              <td class="view-socio cell-yes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>Sí</td>
+              <td class="view-socio cell-no"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg>No</td>
+              <td class="view-titular cell-yes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>Sí</td>
+              <td class="view-titular cell-no"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg>No</td>
+            </tr>
+            <tr>
+              <td>Oportunidades</td>
+              <td class="view-socio cell-yes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>Sí</td>
+              <td class="view-socio cell-no"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg>No</td>
+              <td class="view-titular cell-yes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>Sí</td>
+              <td class="view-titular cell-no"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg>No</td>
+            </tr>
+            <tr>
+              <td>Tareas y actividad</td>
+              <td class="view-socio cell-yes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>Sí</td>
+              <td class="view-socio cell-no"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg>No</td>
+              <td class="view-titular cell-yes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>Sí</td>
+              <td class="view-titular cell-no"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg>No</td>
+            </tr>
+            <tr>
+              <td>Objeciones</td>
+              <td class="view-socio cell-yes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>Sí</td>
+              <td class="view-socio cell-no"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg>No</td>
+              <td class="view-titular cell-yes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>Sí</td>
+              <td class="view-titular cell-no"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg>No</td>
+            </tr>
+            <tr>
+              <td>Plantillas propias</td>
+              <td class="view-socio cell-yes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>Sí</td>
+              <td class="view-socio cell-no"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg>No</td>
+              <td class="view-titular cell-yes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>Sí</td>
+              <td class="view-titular cell-no"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg>No</td>
+            </tr>
+            <tr>
+              <td>Plantillas compartidas</td>
+              <td class="view-socio cell-yes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>Texto</td>
+              <td class="view-socio cell-yes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>Texto</td>
+              <td class="view-titular cell-yes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>Texto</td>
+              <td class="view-titular cell-yes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>Texto</td>
+            </tr>
+            <tr>
+              <td>Estructura de socios</td>
+              <td class="view-socio cell-yes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>Sí</td>
+              <td class="view-socio cell-yes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>Sí</td>
+              <td class="view-titular cell-yes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>Sí</td>
+              <td class="view-titular cell-yes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>Sí</td>
+            </tr>
+            <tr>
+              <td>Métricas agregadas de la red</td>
+              <td class="view-socio cell-no"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg>No</td>
+              <td class="view-socio cell-no"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg>No</td>
+              <td class="view-titular cell-yes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>Sí, con k ≥ 5</td>
+              <td class="view-titular cell-yes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>Sí, con k ≥ 5</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="sec-head">
+      <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 11 3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg></div>
+      <div>
+        <h2>Lo que se ha comprobado contra el servidor</h2>
+        <p class="muted">Tres guiones de verificación con cuentas reales y datos reales: no hay simulaciones.</p>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="bench">
+        <span class="bench-label">Privacidad del modelo de red</span>
+        <span class="bench-track"><span class="bench-fill" style="width:100%"></span></span>
+        <span class="bench-val">28 / 28</span>
+      </div>
+      <div class="bench">
+        <span class="bench-label">Capa de datos sobre la red</span>
+        <span class="bench-track"><span class="bench-fill" style="width:100%"></span></span>
+        <span class="bench-val">27 / 27</span>
+      </div>
+      <div class="bench">
+        <span class="bench-label">Cierre de la Fase 1</span>
+        <span class="bench-track"><span class="bench-fill" style="width:100%"></span></span>
+        <span class="bench-val">22 / 22</span>
+      </div>
+
+      <div class="matrix-wrap" style="margin-top:22px;">
+        <table>
+          <thead>
+            <tr><th>Comprobación</th><th>Resultado real</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>El socio B intenta resolver la objeción del socio A</td><td class="mono">estado real: open — el cambio no se aplica</td></tr>
+            <tr><td>El socio B edita la plantilla compartida del socio A</td><td class="mono">título real: Seguimiento de presupuesto — sin cambios</td></tr>
+            <tr><td>El socio B escribe una plantilla en la cartera del socio A</td><td class="mono">HTTP 403 — 0 filas creadas</td></tr>
+            <tr><td>Un guion compartido abre la cartera del socio A</td><td class="mono">0 contactos visibles para el socio B</td></tr>
+            <tr><td>Una objeción resuelta sin fecha de resolución</td><td class="mono">rechazada por la base de datos</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="sec-head">
+      <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v4M12 18v4M4.9 4.9l2.9 2.9M16.2 16.2l2.9 2.9M2 12h4M18 12h4M4.9 19.1l2.9-2.9M16.2 7.8l2.9-2.9"/></svg></div>
+      <div>
+        <h2>Dónde está el proyecto</h2>
+        <p class="muted">Lo hecho, lo que falta y lo que depende de ti.</p>
+      </div>
+    </div>
+
+    <div class="layout">
+      <div class="card">
+        <ol class="timeline">
+          <li class="done">
+            <span class="when">FASE 0</span><br>
+            <strong>Diagnóstico</strong>
+            <p className="muted">Mapa de los dos proyectos Supabase y del estado real del código.</p>
+          </li>
+          <li class="done">
+            <span class="when">FASE 1</span><br>
+            <strong>Núcleo CRM y modelo de red</strong>
+            <p className="muted">Esquema canónico, privacidad en el servidor, capa de datos y cierre con objeciones, plantillas y métricas reales.</p>
+          </li>
+          <li class="pending">
+            <span class="when">FASE 2</span><br>
+            <strong>Las tres verticales</strong>
+            <p className="muted">Energía, seguros y seguridad sobre el núcleo común: recorridos, datos propios de cada vertical y reglas de negocio específicas.</p>
+          </li>
+          <li class="pending">
+            <span class="when">FASE 3</span><br>
+            <strong>Visión de red del titular</strong>
+            <p className="muted">Agregados por equipo y por socio con el umbral k = 5 y supresión complementaria, ya prevista en el esquema.</p>
+          </li>
+          <li class="pending">
+            <span class="when">FASE 4</span><br>
+            <strong>Venta y operación</strong>
+            <p className="muted">Captación en la puerta,entrevistas de cliente y seguimiento comercial sobre lo ya construido.</p>
+          </li>
+        </ol>
+      </div>
+
+      <div class="callout">
+        <h3>Pendiente: un paso manual tuyo</h3>
+        <p class="muted" style="margin-top:8px;">
+          La rotación de la clave de servidor del proyecto B. La API de Supabase
+          nunca deja leer las claves, así que hay que crear una nueva a mano.
+        </p>
+        <ol>
+          <li>En el panel: <b>Project Settings → API Keys → Create new secret key</b>.</li>
+          <li>Copia la clave al portapapeles.</li>
+          <li>Ejecuta <code>node scripts/install_secret_key_b.mjs</code>: la instala, la verifica y retira la anterior.</li>
+        </ol>
+        <p class="muted" style="margin:14px 0 0;">
+          Hasta ese momento, la clave anterior sigue activa en el proyecto. Nunca
+          se subió a GitHub, pero sí figura en el historial local del repositorio.
+        </p>
+      </div>
+    </div>
+  </section>
+
+  <footer>
+    NEXUS NETWORK CRM · Cierre de la Fase 1 · proyecto Supabase B
+    <span class="mono">ilnmpnmynuffbakviaia</span> · 10 migraciones aplicadas ·
+    56 pruebas automáticas · 25 rutas compiladas · typecheck, lint y build sin errores
+  </footer>
+</div>
+
+<script>
+  (function () {
+    var tabs = Array.prototype.slice.call(document.querySelectorAll('.tab'));
+    var matrix = document.getElementById('matrix');
+    if (!matrix) return;
+
+    function apply(view) {
+      tabs.forEach(function (tab) {
+        tab.classList.toggle('on', tab.dataset.view === view);
+      });
+      matrix.querySelectorAll('th,td').forEach(function (cell) {
+        var visible = true;
+        cell.classList.forEach(function (name) {
+          if (name === 'view-socio' || name === 'view-titular') {
+            if (name !== 'view-' + view) visible = false;
+          }
+        });
+        cell.style.display = visible ? '' : 'none';
+      });
+    }
+
+    tabs.forEach(function (tab) {
+      tab.addEventListener('click', function () {
+        apply(tab.dataset.view);
+      });
+    });
+
+    apply('socio');
+  })();
+</script>
+</body>
+</html>

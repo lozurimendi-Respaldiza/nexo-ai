@@ -412,6 +412,53 @@ export type Database = {
           acted_by?: string | null; acted_at?: string | null; updated_at?: string;
         }
       >;
+      objections: Table<
+        {
+          id: string; owner_id: string; partner_id: string; contact_id: string | null;
+          lead_id: string | null; category: string; severity: string; status: string;
+          title: string; detail: string | null; resolution: string | null;
+          raised_at: string; resolved_at: string | null; created_by: string;
+          resolved_by: string | null; created_at: string; updated_at: string;
+          deleted_at: string | null; deleted_by: string | null; deletion_reason: string | null;
+        },
+        {
+          id?: string; owner_id: string; partner_id: string; contact_id?: string | null;
+          lead_id?: string | null; category?: string; severity?: string; status?: string;
+          title: string; detail?: string | null; resolution?: string | null;
+          raised_at?: string; resolved_at?: string | null; created_by: string;
+          resolved_by?: string | null; created_at?: string; updated_at?: string;
+          deleted_at?: string | null; deleted_by?: string | null; deletion_reason?: string | null;
+        },
+        {
+          partner_id?: string; contact_id?: string | null; lead_id?: string | null;
+          category?: string; severity?: string; status?: string; title?: string;
+          detail?: string | null; resolution?: string | null; raised_at?: string;
+          resolved_at?: string | null; resolved_by?: string | null; updated_at?: string;
+          deleted_at?: string | null; deleted_by?: string | null; deletion_reason?: string | null;
+        }
+      >;
+      activity_templates: Table<
+        {
+          id: string; owner_id: string; partner_id: string; title: string;
+          activity_type: string; subject: string | null; body: string | null;
+          service_vertical: string | null; is_shared: boolean; created_by: string;
+          created_at: string; updated_at: string;
+          deleted_at: string | null; deleted_by: string | null; deletion_reason: string | null;
+        },
+        {
+          id?: string; owner_id: string; partner_id: string; title: string;
+          activity_type: string; subject?: string | null; body?: string | null;
+          service_vertical?: string | null; is_shared?: boolean; created_by: string;
+          created_at?: string; updated_at?: string;
+          deleted_at?: string | null; deleted_by?: string | null; deletion_reason?: string | null;
+        },
+        {
+          partner_id?: string; title?: string; activity_type?: string; subject?: string | null;
+          body?: string | null; service_vertical?: string | null; is_shared?: boolean;
+          updated_at?: string; deleted_at?: string | null; deleted_by?: string | null;
+          deletion_reason?: string | null;
+        }
+      >;
     };
     Views: Record<string, never>;
     Functions: {
@@ -453,6 +500,16 @@ export type Database = {
       metric_source: "manual" | "voluntary";
       nba_kind: "lead" | "task";
       nba_status: "recommended" | "executed" | "dismissed";
+      objection_category:
+        | "price"
+        | "trust"
+        | "competitor"
+        | "timing"
+        | "no_need"
+        | "decision_maker"
+        | "other";
+      objection_severity: "low" | "medium" | "high";
+      objection_status: "open" | "resolved" | "dismissed";
       partner_status: "pending" | "active" | "inactive" | "withdrawn";
       service_vertical: "energy" | "insurance" | "security" | "other";
       suppression_reason: "group_too_small" | "below_threshold" | "complementary_suppression";

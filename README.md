@@ -27,21 +27,24 @@ Abrir http://localhost:3000.
 ```bash
 npm run typecheck   # tsc --noEmit
 npm run lint        # eslint .  (0 errores, 0 avisos)
-npm run test        # vitest run  (43 pruebas, incluidas las críticas en vivo)
-npm run build       # next build (22 rutas)
+npm run test        # vitest run  (59 pruebas, incluidas las críticas en vivo)
+npm run build       # next build (25 rutas)
 python scripts/check_migrations.py          # verificación estática del SQL
 python scripts/selftest_check_migrations.py  # autocomprobación del verificador
 node scripts/verify_privacy_b.mjs           # privacidad en el servidor (28 reglas)
 node scripts/verify_data_layer_b.mjs        # capa de datos en el servidor (27 reglas)
+node scripts/verify_fase1_b.mjs             # cierre de la Fase 1 en el servidor (22 reglas)
 ```
 
 Las verificaciones de Node deben quedar en verde antes de dar por cerrada una
 entrega. El verificador de migraciones **no** sustituye a ejecutar el SQL
 contra PostgreSQL: solo detecta fallos estructurales.
 
-Las dos verificaciones en vivo (`verify_privacy_b.mjs` y `verify_data_layer_b.mjs`)
-comparten el mismo proyecto, así que **no pueden ejecutarse en paralelo**: por
-eso `vitest.config.mts` fija `fileParallelism: false`. Ambas son idempotentes:
+Las tres verificaciones en vivo (`verify_privacy_b.mjs`, `verify_data_layer_b.mjs`
+y `verify_fase1_b.mjs`) comparten el mismo proyecto, así que **no pueden
+ejecutarse en paralelo**: por eso `vitest.config.mts` fija
+`fileParallelism: false`. Cada una usa sus propias cuentas y sus propios nodos de
+socio, de modo que una no borra el escenario de otra. Todas son idempotentes:
 montan su propio escenario y lo limpian, y se pueden repetir en cualquier
 momento.
 
@@ -118,6 +121,11 @@ Es una condición de aceptación del producto, no una funcionalidad opcional:
 - Cada supresión deja rastro en `suppression_records`; sin ese registro, una
   omisión no es auditable.
 - El alta de cuentas exige lista blanca (`private.account_registry`).
+- Las objeciones siguen la misma regla que el resto de carteras: solo se leen
+  en la cartera propia, ni el titular de la red ve las de un socio.
+- Las plantillas compartidas se leen en toda la red porque son texto, no
+  datos de cliente: no abren ninguna cartera y solo su autor las edita o las
+  borra.
 - Ninguna vista ni función RPC expone datos personales por relaciones
   anidadas. Las funciones `SECURITY DEFINER` llevan `search_path = ''` y sus
   privilegios públicos están revocados.
@@ -140,24 +148,51 @@ Ninguna página consulta tablas de Supabase directamente. El repositorio:
 El frontend resuelve contexto, no permisos: la privacidad se sostiene en las
 políticas RLS del servidor.
 
+## Fase 1 cerrada: objeciones, plantillas y métricas
+
+El núcleo CRM está completo. Sobre el modelo de red ya verificado se han
+añadido tres piezas:
+
+- **Objeciones comerciales** (`public.objections`): el motivo por el que una
+  operación no avanza. Vive en la cartera del socio que la registra, con
+  categoría (7 valores), gravedad (3 valores) y estado
+  (`open` / `resolved` / `dismissed`). La base de datos exige que una
+  objeción resuelta tenga fecha de resolución. Pantalla: `/objections`.
+- **Plantillas de actividad** (`public.activity_templates`): el guion
+  reutilizable. Compartir una plantilla comparte **el texto** con la red,
+  nunca una cartera: las privadas no se ven fuera de su nodo y las ajenas no se
+  pueden editar ni borrar. Pantalla: `/templates`.
+- **Dashboard con métricas reales**: previsión ponderada, valor de cartera,
+  conversión sobre oportunidades cerradas, tareas pendientes y vencidas,
+  reparto por etapa y actividad de 30 días. Los cálculos viven en
+  `src/lib/domain/forecast.ts`, funciones puras con 13 pruebas propias. Las
+  reglas del modelo son explícitas: sin puntuación no hay previsión, sin
+  importe no hay valor, y la conversión se mide solo sobre las cerradas.
+
+El registro de actividad (`/activity/new`) y la ficha de contacto permiten
+arrancar desde una plantilla: el guion se copia al formulario y el contacto,
+la oportunidad y la fecha los elige quien registra.
+
 ## Estado real
 
 Ver `docs/` y `docs/DECISION-modelo-de-red.md` para el detalle de hallazgos,
 decisiones y riesgos.
 
 El esquema del modelo de red **está aplicado y verificado en el servidor**:
-9 migraciones versionadas en `supabase/migrations/`, aplicadas en el proyecto B
+10 migraciones versionadas en `supabase/migrations/`, aplicadas en el proyecto B
 y comprobadas contra PostgreSQL. El historial del proyecto
 (`supabase_migrations.schema_migrations`) se mantiene sincronizado con los
 ficheros del repositorio mediante `node scripts/sync_migration_history.mjs`.
 
 La capa de datos de la aplicación **ya está migrada al modelo de red**: las
 pantallas de contactos, leads, tablero, dashboard, actividad, calendario, NBA,
-socios y onboarding leen y escriben a través del repositorio, y
-`NEXT_PUBLIC_*` apunta al proyecto B.
+objeciones, plantillas, socios y onboarding leen y escriben a través del
+repositorio, y `NEXT_PUBLIC_*` apunta al proyecto B.
 
-Pendiente conocido: la gestión de roles de administrador y el empaquetado de
-la aplicación (Fase 5) siguen fuera de alcance.
+Pendiente conocido: la rotación de la clave de servidor del proyecto B (el
+paso manual está en el panel de Supabase y el resto es
+`node scripts/install_secret_key_b.mjs`), la gestión de roles de administrador
+y el empaquetado de la aplicación (Fase 5) siguen fuera de alcance.
 
 Aviso operativo: los proyectos Supabase gratuitos se pausan tras 7 días sin
 uso, y un proyecto pausado deja de resolver DNS. Se reanuda con

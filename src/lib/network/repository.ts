@@ -16,7 +16,16 @@
  */
 
 import type { NetworkScope } from "@/lib/network/context";
-import type { ServiceVertical, StageView } from "@/lib/network/verticals";
+import { verticalLabel, type ServiceVertical, type StageView } from "@/lib/network/verticals";
+import {
+  buildStageDistribution,
+  computePortfolioMetrics,
+  summarizeActivity,
+  summarizeTasks,
+  type ActivitySummary,
+  type PortfolioMetrics,
+  type StageDistributionRow,
+} from "@/lib/domain/forecast";
 
 // ---------------------------------------------------------------------------
 // Modelos de vista
@@ -1292,4 +1301,404 @@ export async function resetOwnPortfolio(scope: NetworkScope): Promise<string> {
   const { data, error } = await scope.supabase.rpc("reset_own_portfolio");
   if (error) throw new Error(`No se pudo reiniciar la cartera: ${error.message}`);
   return typeof data === "string" ? data : "reset";
+}
+
+// ---------------------------------------------------------------------------
+// Objeciones comerciales
+// ---------------------------------------------------------------------------
+
+export type ObjectionView = {
+  id: string;
+  contactId: string | null;
+  contactName: string | null;
+  leadId: string | null;
+  leadTitle: string | null;
+  category: string;
+  severity: string;
+  status: string;
+  title: string;
+  detail: string | null;
+  resolution: string | null;
+  raisedAt: string;
+  resolvedAt: string | null;
+  createdAt: string;
+};
+
+export type ObjectionInput = {
+  title: string;
+  category: string;
+  severity: string;
+  detail?: string | null;
+  contactId?: string | null;
+  leadId?: string | null;
+};
+
+export async function listObjections(
+  scope: NetworkScope,
+  filters: { status?: string; category?: string; contactId?: string } = {},
+): Promise<ObjectionView[]> {
+  let query = scope.supabase
+    .from("objections")
+    .select(
+      "id,contact_id,lead_id,category,severity,status,title,detail,resolution,raised_at,resolved_at,created_at",
+    )
+    .eq("partner_id", scope.partnerId)
+    .is("deleted_at", null)
+    .order("raised_at", { ascending: false })
+    .limit(300);
+
+  if (filters.status) query = query.eq("status", filters.status);
+  if (filters.category) query = query.eq("category", filters.category);
+  if (filters.contactId) query = query.eq("contact_id", filters.contactId);
+
+  const { data, error } = await query;
+  if (error) throw new Error(`No se pudieron leer las objeciones: ${error.message}`);
+
+  const rows = data ?? [];
+  const contactIds = [...new Set(rows.map((row) => row.contact_id).filter(Boolean))] as string[];
+  const leadIds = [...new Set(rows.map((row) => row.lead_id).filter(Boolean))] as string[];
+
+  const contactNames = new Map<string, string>();
+  if (contactIds.length > 0) {
+    const { data: contacts } = await scope.supabase
+      .from("contacts")
+      .select("id,full_name")
+      .in("id", contactIds);
+    for (const contact of contacts ?? []) contactNames.set(contact.id, contact.full_name);
+  }
+
+  const leadTitles = new Map<string, string>();
+  if (leadIds.length > 0) {
+    const { data: leads } = await scope.supabase
+      .from("leads")
+      .select("id,title")
+      .in("id", leadIds);
+    for (const lead of leads ?? []) leadTitles.set(lead.id, lead.title);
+  }
+
+  return rows.map((row) => ({
+    id: row.id,
+    contactId: row.contact_id,
+    contactName: row.contact_id ? (contactNames.get(row.contact_id) ?? null) : null,
+    leadId: row.lead_id,
+    leadTitle: row.lead_id ? (leadTitles.get(row.lead_id) ?? null) : null,
+    category: row.category,
+    severity: row.severity,
+    status: row.status,
+    title: row.title,
+    detail: row.detail,
+    resolution: row.resolution,
+    raisedAt: row.raised_at,
+    resolvedAt: row.resolved_at,
+    createdAt: row.created_at,
+  }));
+}
+
+export async function createObjection(
+  scope: NetworkScope,
+  input: ObjectionInput,
+): Promise<string> {
+  const { data, error } = await scope.supabase
+    .from("objections")
+    .insert({
+      owner_id: scope.networkOwnerId,
+      partner_id: scope.partnerId,
+      contact_id: input.contactId ?? null,
+      lead_id: input.leadId ?? null,
+      category: input.category,
+      severity: input.severity,
+      status: "open",
+      title: input.title,
+      detail: input.detail ?? null,
+      created_by: scope.userId,
+    })
+    .select("id")
+    .single();
+
+  if (error) throw new Error(`No se pudo registrar la objecion: ${error.message}`);
+  return data.id;
+}
+
+/** Resuelve o descarta una objecion de la cartera propia. */
+export async function resolveObjection(
+  scope: NetworkScope,
+  objectionId: string,
+  status: "resolved" | "dismissed",
+  resolution: string | null,
+): Promise<boolean> {
+  const { data, error } = await scope.supabase
+    .from("objections")
+    .update({
+      status,
+      resolution: resolution ?? null,
+      resolved_at: new Date().toISOString(),
+      resolved_by: scope.userId,
+    })
+    .eq("id", objectionId)
+    .eq("partner_id", scope.partnerId)
+    .is("deleted_at", null)
+    .select("id");
+
+  if (error) throw new Error(`No se pudo actualizar la objecion: ${error.message}`);
+  return (data ?? []).length > 0;
+}
+
+export async function deleteObjection(
+  scope: NetworkScope,
+  objectionId: string,
+): Promise<boolean> {
+  const { data, error } = await scope.supabase
+    .from("objections")
+    .update({ deleted_at: new Date().toISOString(), deleted_by: scope.userId })
+    .eq("id", objectionId)
+    .eq("partner_id", scope.partnerId)
+    .is("deleted_at", null)
+    .select("id");
+
+  if (error) throw new Error(`No se pudo eliminar la objecion: ${error.message}`);
+  return (data ?? []).length > 0;
+}
+
+// ---------------------------------------------------------------------------
+// Plantillas de actividad
+// ---------------------------------------------------------------------------
+
+export type ActivityTemplateView = {
+  id: string;
+  title: string;
+  activityType: string;
+  subject: string | null;
+  body: string | null;
+  vertical: string | null;
+  isShared: boolean;
+  isOwn: boolean;
+  createdAt: string;
+};
+
+export type ActivityTemplateInput = {
+  title: string;
+  activityType: string;
+  subject?: string | null;
+  body?: string | null;
+  vertical?: string | null;
+  isShared?: boolean;
+};
+
+export async function listActivityTemplates(
+  scope: NetworkScope,
+): Promise<ActivityTemplateView[]> {
+  const { data, error } = await scope.supabase
+    .from("activity_templates")
+    .select(
+      "id,partner_id,title,activity_type,subject,body,service_vertical,is_shared,created_at",
+    )
+    .is("deleted_at", null)
+    .order("title", { ascending: true })
+    .limit(300);
+
+  if (error) throw new Error(`No se pudieron leer las plantillas: ${error.message}`);
+
+  return (data ?? []).map((row) => ({
+    id: row.id,
+    title: row.title,
+    activityType: row.activity_type,
+    subject: row.subject,
+    body: row.body,
+    vertical: row.service_vertical,
+    isShared: row.is_shared,
+    isOwn: row.partner_id === scope.partnerId,
+    createdAt: row.created_at,
+  }));
+}
+
+export async function createActivityTemplate(
+  scope: NetworkScope,
+  input: ActivityTemplateInput,
+): Promise<string> {
+  const { data, error } = await scope.supabase
+    .from("activity_templates")
+    .insert({
+      owner_id: scope.networkOwnerId,
+      partner_id: scope.partnerId,
+      title: input.title,
+      activity_type: input.activityType,
+      subject: input.subject ?? null,
+      body: input.body ?? null,
+      service_vertical: input.vertical ?? null,
+      is_shared: input.isShared ?? false,
+      created_by: scope.userId,
+    })
+    .select("id")
+    .single();
+
+  if (error) throw new Error(`No se pudo crear la plantilla: ${error.message}`);
+  return data.id;
+}
+
+export async function updateActivityTemplate(
+  scope: NetworkScope,
+  templateId: string,
+  input: ActivityTemplateInput,
+): Promise<boolean> {
+  const { data, error } = await scope.supabase
+    .from("activity_templates")
+    .update({
+      title: input.title,
+      activity_type: input.activityType,
+      subject: input.subject ?? null,
+      body: input.body ?? null,
+      service_vertical: input.vertical ?? null,
+      is_shared: input.isShared ?? false,
+    })
+    .eq("id", templateId)
+    .eq("partner_id", scope.partnerId)
+    .is("deleted_at", null)
+    .select("id");
+
+  if (error) throw new Error(`No se pudo actualizar la plantilla: ${error.message}`);
+  return (data ?? []).length > 0;
+}
+
+export async function deleteActivityTemplate(
+  scope: NetworkScope,
+  templateId: string,
+): Promise<boolean> {
+  const { data, error } = await scope.supabase
+    .from("activity_templates")
+    .update({ deleted_at: new Date().toISOString(), deleted_by: scope.userId })
+    .eq("id", templateId)
+    .eq("partner_id", scope.partnerId)
+    .is("deleted_at", null)
+    .select("id");
+
+  if (error) throw new Error(`No se pudo eliminar la plantilla: ${error.message}`);
+  return (data ?? []).length > 0;
+}
+
+// ---------------------------------------------------------------------------
+// Metricas de cartera (dashboard)
+// ---------------------------------------------------------------------------
+
+export type PortfolioSummary = {
+  metrics: PortfolioMetrics;
+  stageDistribution: StageDistributionRow[];
+  tasks: { open: number; overdue: number };
+  activity: ActivitySummary;
+  contacts: number;
+};
+
+/**
+ * Resumen comercial de la cartera propia.
+ *
+ * Los datos los trae la RLS (solo la cartera del usuario) y las operaciones
+ * las hace el modulo de dominio, que es puro y esta probado.
+ */
+export async function getPortfolioSummary(
+  scope: NetworkScope,
+  now: Date = new Date(),
+): Promise<PortfolioSummary> {
+  const since = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
+
+  const [leadsResult, stagesResult, tasksResult, activitiesResult, contactsResult] =
+    await Promise.all([
+      scope.supabase
+        .from("leads")
+        .select("id,title,estimated_value,qualification_score,stage_id")
+        .eq("partner_id", scope.partnerId)
+        .is("deleted_at", null)
+        .limit(1000),
+      scope.supabase
+        .from("pipeline_stages")
+        .select("id,name,position,service_vertical,is_won,is_lost")
+        .eq("owner_id", scope.networkOwnerId)
+        .limit(200),
+      scope.supabase
+        .from("tasks")
+        .select("id,status,due_at")
+        .eq("partner_id", scope.partnerId)
+        .is("deleted_at", null)
+        .limit(500),
+      scope.supabase
+        .from("activities")
+        .select("id,activity_type,created_at,scheduled_at,completed_at")
+        .eq("partner_id", scope.partnerId)
+        .is("deleted_at", null)
+        .gte("created_at", since.toISOString())
+        .limit(1000),
+      scope.supabase
+        .from("contacts")
+        .select("id", { count: "exact", head: true })
+        .eq("partner_id", scope.partnerId)
+        .is("deleted_at", null),
+    ]);
+
+  if (leadsResult.error) {
+    throw new Error(`No se pudieron leer las oportunidades: ${leadsResult.error.message}`);
+  }
+  if (tasksResult.error) {
+    throw new Error(`No se pudieron leer las tareas: ${tasksResult.error.message}`);
+  }
+  if (activitiesResult.error) {
+    throw new Error(`No se pudo leer la actividad: ${activitiesResult.error.message}`);
+  }
+
+  // Cada vertical define sus propias etapas y los nombres se repiten ("Lead",
+  // "Negociacion"...). Cuando eso ocurre, la etiqueta lleva el vertical para
+  // que el dashboard no mezcle recorridos distintos.
+  const rawStages = stagesResult.data ?? [];
+  const nameCounts = new Map<string, number>();
+  for (const stage of rawStages) {
+    nameCounts.set(stage.name, (nameCounts.get(stage.name) ?? 0) + 1);
+  }
+
+  const stages = rawStages.map((stage) => ({
+    id: stage.id,
+    name:
+      (nameCounts.get(stage.name) ?? 0) > 1
+        ? `${stage.name} · ${verticalLabel(stage.service_vertical)}`
+        : stage.name,
+    position: stage.position,
+    isWon: stage.is_won,
+    isLost: stage.is_lost,
+  }));
+
+  const stageById = new Map(stages.map((stage) => [stage.id, stage]));
+
+  const leads = (leadsResult.data ?? []).map((lead) => {
+    // El resultado comercial (ganada / perdida) lo define la etapa en la que
+    // esta la oportunidad, no el lead: cambiar de etapa es lo que la cierra.
+    const stage = stageById.get(lead.stage_id);
+    return {
+      id: lead.id,
+      estimatedValue:
+        lead.estimated_value === null ? null : Number(lead.estimated_value),
+      qualificationScore:
+        lead.qualification_score === null ? null : Number(lead.qualification_score),
+      isWon: stage?.isWon ?? false,
+      isLost: stage?.isLost ?? false,
+      stageId: lead.stage_id,
+      stageName: stage?.name ?? null,
+    };
+  });
+
+  return {
+    metrics: computePortfolioMetrics(leads),
+    stageDistribution: buildStageDistribution(leads, stages),
+    tasks: summarizeTasks(
+      (tasksResult.data ?? []).map((task) => ({
+        status: task.status,
+        dueAt: task.due_at,
+      })),
+      now,
+    ),
+    activity: summarizeActivity(
+      (activitiesResult.data ?? []).map((activity) => ({
+        activityType: activity.activity_type,
+        // Una actividad ocurre cuando se completa; si no, cuando se agenda.
+        occurredAt: activity.completed_at ?? activity.scheduled_at ?? activity.created_at,
+      })),
+      since,
+    ),
+    contacts: contactsResult.count ?? 0,
+  };
 }

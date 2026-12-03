@@ -13,6 +13,8 @@ const links = [
   { href: "/dashboard", label: "Dashboard" },
   { href: "/contacts", label: "Contactos" },
   { href: "/opportunities", label: "Oportunidades" },
+  { href: "/objections", label: "Objeciones" },
+  { href: "/templates", label: "Plantillas" },
   { href: "/next-best-action", label: "Next Best Action" },
   { href: "/nba-analytics", label: "Analítica" },
   { href: "/activity", label: "Historial" },

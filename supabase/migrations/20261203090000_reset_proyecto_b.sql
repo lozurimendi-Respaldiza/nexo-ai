@@ -41,6 +41,8 @@ drop trigger if exists guard_account_signup on auth.users;
 -- v2 ya aplicado o aplicacion parcial) y dejar siempre la misma base.
 -- ---------------------------------------------------------------------------
 drop table if exists public.nba_recommendation_events cascade;
+drop table if exists public.activity_templates cascade;
+drop table if exists public.objections cascade;
 drop table if exists public.tasks cascade;
 drop table if exists public.calendar_events cascade;
 drop table if exists public.activities cascade;
@@ -83,6 +85,9 @@ drop type if exists public.task_status cascade;
 drop type if exists public.task_priority cascade;
 drop type if exists public.nba_kind cascade;
 drop type if exists public.nba_status cascade;
+drop type if exists public.objection_category cascade;
+drop type if exists public.objection_status cascade;
+drop type if exists public.objection_severity cascade;
 
 -- ---------------------------------------------------------------------------
 -- 4. Registro de cuentas con lista blanca
