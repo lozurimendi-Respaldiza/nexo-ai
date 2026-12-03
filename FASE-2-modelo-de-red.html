@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>NEXUS NETWORK CRM · Modelo de red y privacidad</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display&family=Outfit:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+<style>
+  :root{
+    --bg:#f7f5f0;
+    --card:#ffffff;
+    --line:#e9e3d6;
+    --line-soft:#f1ece1;
+    --primary:#2f6f5e;
+    --primary-soft:rgba(47,111,94,.08);
+    --primary-mid:rgba(47,111,94,.18);
+    --ink:#14171e;
+    --body:#3a4256;
+    --muted:#7c7a72;
+    --warn:#b06367;
+    --radius:16px;
+  }
+  *{box-sizing:border-box;}
+  html,body{margin:0;padding:0;}
+  body{
+    background:var(--bg);
+    color:var(--body);
+    font-family:'Outfit',system-ui,sans-serif;
+    font-size:16px;
+    line-height:1.6;
+    -webkit-font-smoothing:antialiased;
+  }
+  .wrap{max-width:1080px;margin:0 auto;padding:56px 24px 96px;}
+  h1,h2,h3{font-family:'DM Serif Display',Georgia,serif;font-weight:400;color:var(--ink);letter-spacing:-.005em;}
+  h1{font-size:clamp(30px,4.6vw,46px);line-height:1.12;margin:0 0 14px;}
+  h2{font-size:clamp(22px,2.8vw,29px);line-height:1.2;margin:0 0 6px;}
+  h3{font-size:19px;margin:0 0 4px;}
+  p{margin:0 0 12px;}
+  .lede{font-size:18px;color:var(--body);max-width:62ch;margin-bottom:8px;}
+  .muted{color:var(--muted);font-size:14px;}
+  code,.mono{font-family:'JetBrains Mono',monospace;}
+  .kicker{
+    font-family:'JetBrains Mono',monospace;font-size:12px;letter-spacing:.14em;
+    text-transform:uppercase;color:var(--primary);margin-bottom:14px;
+  }
+  .hero{
+    border-bottom:1px solid var(--line);padding-bottom:40px;margin-bottom:56px;
+  }
+  .verdict{
+    display:inline-flex;align-items:center;gap:10px;
+    background:var(--primary-soft);color:var(--primary);
+    border:1px solid var(--primary-mid);
+    border-radius:999px;padding:7px 16px;font-size:14px;font-weight:500;margin-bottom:22px;
+  }
+  .verdict svg{width:16px;height:16px;}
+  section{margin-bottom:64px;}
+  .sec-head{display:flex;align-items:flex-start;gap:14px;margin-bottom:26px;}
+  .sec-head .ic{
+    flex:0 0 auto;width:34px;height:34px;border-radius:9px;
+    background:var(--primary-soft);color:var(--primary);
+    display:flex;align-items:center;justify-content:center;margin-top:2px;
+  }
+  .sec-head .ic svg{width:18px;height:18px;}
+  .card{
+    background:var(--card);border:1px solid var(--line);border-radius:var(--radius);
+    padding:26px;box-shadow:0 2px 8px rgba(0,0,0,.04);
+  }
+  .grid-2{display:grid;grid-template-columns:repeat(2,1fr);gap:18px;}
+  .grid-3{display:grid;grid-template-columns:repeat(2,1fr);gap:18px;}
+  @media(max-width:760px){.grid-2,.grid-3{grid-template-columns:1fr;}}
+  .cmp{width:100%;border-collapse:collapse;font-size:14.5px;}
+  .cmp th,.cmp td{padding:11px 12px;text-align:left;border-bottom:1px solid var(--line-soft);vertical-align:top;}
+  .cmp thead th{font-size:12px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);font-weight:500;}
+  .cmp tbody tr:last-child td{border-bottom:none;}
+  .cmp td:first-child{color:var(--muted);width:26%;}
+  .pill{display:inline-block;font-size:12px;font-family:'JetBrains Mono',monospace;padding:3px 8px;border-radius:6px;}
+  .pill.on{background:var(--primary-soft);color:var(--primary);}
+  .pill.off{background:rgba(176,99,103,.1);color:var(--warn);}
+  .pill.na{background:#f1ece1;color:var(--muted);}
+  .rule{
+    display:flex;gap:12px;align-items:flex-start;
+    padding:13px 0;border-bottom:1px solid var(--line-soft);font-size:15px;
+  }
+  .rule:last-child{border-bottom:none;}
+  .rule .dot{flex:0 0 auto;width:8px;height:8px;border-radius:50%;background:var(--primary);margin-top:9px;}
+  .rule.off .dot{background:var(--warn);}
+  .rule .txt{flex:1;}
+  .rule .txt b{display:block;color:var(--ink);font-weight:600;}
+  .rule .txt span{color:var(--muted);font-size:14px;}
+  .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:22px;}
+  @media(max-width:760px){.stats{grid-template-columns:repeat(2,1fr);}}
+  .stat{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px 16px;}
+  .stat .n{font-family:'DM Serif Display',serif;font-size:32px;color:var(--primary);line-height:1;}
+  .stat .l{font-size:13px;color:var(--muted);margin-top:6px;}
+  .bars{display:grid;gap:11px;margin-top:6px;}
+  .bench{display:grid;grid-template-columns:190px 1fr 74px;gap:12px;align-items:center;padding:5px 0;font-size:14px;}
+  @media(max-width:640px){.bench{grid-template-columns:120px 1fr 60px;font-size:13px;}}
+  .bench-label{color:var(--body);}
+  .bench-track{height:14px;background:var(--line-soft);border-radius:7px;overflow:hidden;position:relative;}
+  .bench-fill{height:100%;background:var(--primary);border-radius:7px;}
+  .bench-fill.dim{background:rgba(47,111,94,.32);}
+  .bench-fill.blocked{background:repeating-linear-gradient(45deg,rgba(176,99,103,.45) 0 6px,rgba(176,99,103,.18) 6px 12px);}
+  .bench-val{font-family:'JetBrains Mono',monospace;font-size:12.5px;color:var(--muted);text-align:right;}
+  .timeline{list-style:none;padding:0;margin:0;position:relative;}
+  .timeline::before{content:"";position:absolute;left:8px;top:8px;bottom:8px;width:2px;background:var(--primary);opacity:.3;}
+  .timeline li{position:relative;padding:0 0 22px 32px;}
+  .timeline li:last-child{padding-bottom:0;}
+  .timeline li::before{content:"";position:absolute;left:2px;top:6px;width:14px;height:14px;border-radius:50%;background:var(--bg);border:2px solid var(--primary);}
+  .timeline li.done::before{background:var(--primary);}
+  .timeline li strong{display:block;color:var(--ink);font-weight:600;}
+  .timeline li p{margin:2px 0 0;color:var(--muted);font-size:14.5px;}
+  .foot{border-top:1px solid var(--line);padding-top:22px;color:var(--muted);font-size:13.5px;}
+  .foot code{background:var(--primary-soft);color:var(--primary);padding:2px 6px;border-radius:5px;font-size:12.5px;}
+  .note{background:var(--primary-soft);border-left:3px solid var(--primary);border-radius:0 10px 10px 0;padding:14px 16px;font-size:14.5px;color:var(--body);}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header class="hero">
+    <div class="kicker">Fase 1 · Núcleo CRM</div>
+    <h1>La red de socios con carteras privadas ya está construida y verificada en el servidor</h1>
+    <p class="lede">NEXUS NETWORK CRM tiene proyecto propio, esquema propio y una regla de privacidad que no depende del frontend: ni el titular de la red ni un socio pueden leer los leads privados de terceros.</p>
+    <div class="verdict">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+      28 de 28 comprobaciones superadas contra PostgreSQL, con usuarios y sesiones reales
+    </div>
+  </header>
+
+  <section>
+    <div class="sec-head">
+      <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></svg></div>
+      <div>
+        <h2>El proyecto que faltaba decidir</h2>
+        <p class="muted">Había dos proyectos en la misma organización. El código apuntaba a uno y las credenciales solo servían para el otro.</p>
+      </div>
+    </div>
+    <div class="card">
+      <table class="cmp">
+        <thead>
+          <tr><th></th><th>A · tzggnlbpyuqfrukbpwuk</th><th>B · ilnmpnmynuffbakviaia</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>Origen</td><td>Plantilla genérica "nexo-ai"</td><td>Creado el 25/11 para este producto</td></tr>
+          <tr><td>Modelo</td><td>workspaces, miembros, tareas, eventos NBA</td><td>partners con <span class="mono">sponsor_id</span>, métricas de red</td></tr>
+          <tr><td>Vertical de negocio</td><td><span class="pill na">ninguna</span></td><td><span class="pill on">energía · seguros · seguridad</span></td></tr>
+          <tr><td>Privacidad k = 5</td><td>Solo en TypeScript, sin aplicar</td><td><span class="pill on">CHECK en la base de datos</span></td></tr>
+          <tr><td>Administración</td><td><span class="pill off">PAT responde 403</span></td><td><span class="pill on">PAT y secret operativas</span></td></tr>
+          <tr><td>Estado</td><td>Activo</td><td>Pausado 8 días → reanudado</td></tr>
+          <tr><td>Decisión</td><td>Archivado en <span class="mono">legacy/</span></td><td><span class="pill on">Proyecto canónico</span></td></tr>
+        </tbody>
+      </table>
+      <p class="muted" style="margin-top:16px">El error "Database is possibly not accessible" no era transitorio: el proyecto estaba <b>pausado por inactividad</b>, y un proyecto pausado deja de resolver DNS. Se reanudó y se exportó su esquema, que no existía en ninguna copia local.</p>
+    </div>
+  </section>
+
+  <section>
+    <div class="sec-head">
+      <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="3"/><circle cx="5" cy="19" r="3"/><circle cx="19" cy="19" r="3"/><path d="M12 8v3M12 11H5v5M12 11h7v5"/></svg></div>
+      <div>
+        <h2>El modelo: la red</h2>
+        <p class="muted">Cada socio es un nodo del árbol y dueño de su propia cartera. El patrocinio organiza; nunca da acceso.</p>
+      </div>
+    </div>
+    <div class="card">
+      <svg viewBox="0 0 900 300" width="100%" height="auto" role="img" aria-label="Árbol de socios: titular, socio A y socio B, con su cartera y lo que ve cada uno">
+        <defs>
+          <marker id="ar" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto">
+            <path d="M0 0 L7 3 L0 6 z" fill="#2f6f5e" opacity=".55"/>
+          </marker>
+        </defs>
+        <!-- nodos -->
+        <rect x="30" y="96" width="230" height="92" rx="14" fill="#ffffff" stroke="#2f6f5e" stroke-width="1.5"/>
+        <text x="50" y="128" font-family="Outfit" font-size="16" font-weight="600" fill="#14171e">Titular de la red</text>
+        <text x="50" y="150" font-family="JetBrains Mono" font-size="12" fill="#7c7a72">raíz · login owner</text>
+        <text x="50" y="172" font-family="Outfit" font-size="13" fill="#2f6f5e">cartera propia</text>
+
+        <rect x="335" y="40" width="230" height="92" rx="14" fill="#ffffff" stroke="#e9e3d6" stroke-width="1.5"/>
+        <text x="355" y="72" font-family="Outfit" font-size="16" font-weight="600" fill="#14171e">Socio A</text>
+        <text x="355" y="94" font-family="JetBrains Mono" font-size="12" fill="#7c7a72">nivel 1 · login partner</text>
+        <text x="355" y="116" font-family="Outfit" font-size="13" fill="#2f6f5e">cartera propia</text>
+
+        <rect x="640" y="40" width="230" height="92" rx="14" fill="#ffffff" stroke="#e9e3d6" stroke-width="1.5"/>
+        <text x="660" y="72" font-family="Outfit" font-size="16" font-weight="600" fill="#14171e">Socio B</text>
+        <text x="660" y="94" font-family="JetBrains Mono" font-size="12" fill="#7c7a72">nivel 2 · login partner</text>
+        <text x="660" y="116" font-family="Outfit" font-size="13" fill="#2f6f5e">cartera propia</text>
+
+        <rect x="335" y="196" width="230" height="80" rx="14" fill="#fbf9f5" stroke="#e9e3d6" stroke-width="1.5"/>
+        <text x="355" y="226" font-family="Outfit" font-size="15" font-weight="600" fill="#3a4256">Agregados de la red</text>
+        <text x="355" y="248" font-family="Outfit" font-size="13" fill="#7c7a72">métricas con umbral k = 5</text>
+        <text x="355" y="266" font-family="JetBrains Mono" font-size="11.5" fill="#7c7a72">network_metrics</text>
+
+        <rect x="640" y="196" width="230" height="80" rx="14" fill="#fbf9f5" stroke="#e9e3d6" stroke-width="1.5"/>
+        <text x="660" y="226" font-family="Outfit" font-size="15" font-weight="600" fill="#3a4256">Estructura del subárbol</text>
+        <text x="660" y="248" font-family="Outfit" font-size="13" fill="#7c7a72">nombre, estado, equipo</text>
+        <text x="660" y="266" font-family="JetBrains Mono" font-size="11.5" fill="#7c7a72">partners</text>
+
+        <!-- aristas -->
+        <path d="M260 142 H300 V86 H335" fill="none" stroke="#2f6f5e" stroke-width="1.6" opacity=".55" marker-end="url(#ar)"/>
+        <path d="M565 86 H600 V86 H640" fill="none" stroke="#2f6f5e" stroke-width="1.6" opacity=".55" marker-end="url(#ar)"/>
+        <path d="M450 132 V170" fill="none" stroke="#2f6f5e" stroke-width="1.6" opacity=".55" marker-end="url(#ar)"/>
+        <path d="M755 132 V170" fill="none" stroke="#2f6f5e" stroke-width="1.6" opacity=".55" marker-end="url(#ar)"/>
+
+        <text x="268" y="72" font-family="Outfit" font-size="12.5" fill="#7c7a72">patrocinio</text>
+        <text x="566" y="72" font-family="Outfit" font-size="12.5" fill="#7c7a72">patrocinio</text>
+        <text x="462" y="186" font-family="Outfit" font-size="12.5" fill="#7c7a72">ve</text>
+        <text x="764" y="186" font-family="Outfit" font-size="12.5" fill="#7c7a72">ve</text>
+      </svg>
+      <p class="muted" style="margin-top:6px">El patrocinio baja en el árbol. La visibilidad de datos personales <b>no baja con él</b>: un socio ve la estructura de su subárbol, nunca sus carteras.</p>
+    </div>
+  </section>
+
+  <section>
+    <div class="sec-head">
+      <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="10" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></div>
+      <div>
+        <h2>Qué ve cada quien</h2>
+        <p class="muted">Resuelto en políticas RLS de PostgreSQL. El frontend no filtra nada.</p>
+      </div>
+    </div>
+    <div class="card">
+      <table class="cmp">
+        <thead>
+          <tr><th>Dato</th><th>Titular</th><th>Socio A</th><th>Socio B</th><th>Un tercero</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>Su propia cartera (leads, contactos)</td><td><span class="pill on">sí</span></td><td><span class="pill on">sí</span></td><td><span class="pill on">sí</span></td><td><span class="pill off">no</span></td></tr>
+          <tr><td>Cartera de otro socio</td><td><span class="pill off">no</span></td><td><span class="pill off">no</span></td><td><span class="pill off">no</span></td><td><span class="pill off">no</span></td></tr>
+          <tr><td>Estructura del subárbol</td><td><span class="pill on">toda</span></td><td><span class="pill on">su subárbol</span></td><td><span class="pill on">su subárbol</span></td><td><span class="pill off">no</span></td></tr>
+          <tr><td>Agregados con umbral k = 5</td><td><span class="pill on">toda la red</span></td><td><span class="pill on">su subárbol</span></td><td><span class="pill on">su subárbol</span></td><td><span class="pill off">no</span></td></tr>
+          <tr><td>Etapas del pipeline por vertical</td><td><span class="pill on">sí</span></td><td><span class="pill on">sí</span></td><td><span class="pill on">sí</span></td><td><span class="pill off">no</span></td></tr>
+          <tr><td>Auditoría de la red</td><td><span class="pill on">sí</span></td><td><span class="pill off">no</span></td><td><span class="pill off">no</span></td><td><span class="pill off">no</span></td></tr>
+        </tbody>
+      </table>
+      <div class="note" style="margin-top:18px">El titular de la red <b>tampoco</b> lee los leads de sus socios. Ve la estructura y las métricas agregadas. Es la lectura más restrictiva de las tres y la que el producto pedía.</div>
+    </div>
+  </section>
+
+  <section>
+    <div class="sec-head">
+      <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 4 6v6c0 5 3.4 8.7 8 10 4.6-1.3 8-5 8-10V6z"/><path d="m9 12 2 2 4-4"/></svg></div>
+      <div>
+        <h2>k = 5, impuesto por la base de datos</h2>
+        <p class="muted">Un grupo pequeño se oculta entero. Un recuento de 1 a 4 se oculta. Y si algo se oculta, el total tampoco se publica.</p>
+      </div>
+    </div>
+    <div class="card">
+      <div class="bars">
+        <div class="bench">
+          <span class="bench-label">Grupo de 5 socios · 10 leads</span>
+          <div class="bench-track"><div class="bench-fill" style="width:100%"></div></div>
+          <span class="bench-val">publicable</span>
+        </div>
+        <div class="bench">
+          <span class="bench-label">Grupo de 5 socios · 3 leads</span>
+          <div class="bench-track"><div class="bench-fill blocked" style="width:30%"></div></div>
+          <span class="bench-val">suprimido</span>
+        </div>
+        <div class="bench">
+          <span class="bench-label">Grupo de 3 socios · 10 leads</span>
+          <div class="bench-track"><div class="bench-fill blocked" style="width:30%"></div></div>
+          <span class="bench-val">suprimido</span>
+        </div>
+        <div class="bench">
+          <span class="bench-label">Grupo suprimido · con total</span>
+          <div class="bench-track"><div class="bench-fill blocked" style="width:100%"></div></div>
+          <span class="bench-val">suprimido</span>
+        </div>
+      </div>
+      <p class="muted" style="margin-top:18px">Cada supresión deja traza en <span class="mono">suppression_records</span>: sin ese registro, una omisión no es auditable. Y el árbol de socios no admite ciclos: un trigger recursivo lo impide.</p>
+    </div>
+  </section>
+
+  <section>
+    <div class="sec-head">
+      <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg></div>
+      <div>
+        <h2>Verificación en vivo</h2>
+        <p class="muted">Tres usuarios de autenticación reales, sesiones reales y RLS real. Sin mocks.</p>
+      </div>
+    </div>
+    <div class="stats">
+      <div class="stat"><div class="n">28/28</div><div class="l">reglas comprobadas</div></div>
+      <div class="stat"><div class="n">3</div><div class="l">niveles en la red</div></div>
+      <div class="stat"><div class="n">6</div><div class="l">migraciones aplicadas</div></div>
+      <div class="n" style="display:none"></div>
+      <div class="stat"><div class="n">39</div><div class="l">pruebas en verde</div></div>
+    </div>
+    <div class="card">
+      <div class="rule"><span class="dot"></span><span class="txt"><b>El socio A ve 1 lead: el suyo</b><span>Y el lead del socio B le es invisible, no "oculto en la interfaz".</span></span></div>
+      <div class="rule"><span class="dot"></span><span class="txt"><b>El titular ve solo su cartera</b><span>Los leads de sus socios ni siquiera le llegan a la consulta.</span></span></div>
+      <div class="rule"><span class="dot"></span><span class="txt"><b>Insertar en la cartera ajena devuelve 403</b><span>La regla se aplica también en escritura, no solo en lectura.</span></span></div>
+      <div class="rule"><span class="dot"></span><span class="txt"><b>Una actividad no puede colgar de un lead ajeno</b><span>Trigger de coherencia de ámbito: el mismo principio, otra tabla.</span></span></div>
+      <div class="rule off"><span class="dot"></span><span class="txt"><b>El grupo pequeño y el recuento de 1 a 4 son rechazados</b><span>Por CHECK en PostgreSQL, no por el código de la aplicación.</span></span></div>
+      <div class="rule off"><span class="dot"></span><span class="txt"><b>El intento de ciclo es rechazado</b><span>Y el patrocinio original se mantiene intacto.</span></span></div>
+      <div class="rule off"><span class="dot"></span><span class="txt"><b>El histórico de etapas no se puede tocar</b><span>Ni modificar ni borrar. Solo se añade.</span></span></div>
+      <div class="rule off"><span class="dot"></span><span class="txt"><b>Una cuenta no autorizada no puede registrarse</b><span>Lista blanca con rol, en lugar del bloqueo total de antes.</span></span></div>
+    </div>
+    <div class="note" style="margin-top:18px">Dos defectos reales aparecieron gracias a estas comprobaciones y quedaron corregidos: la regla de supresión de grupos estaba escrita con la lógica invertida (rechazaba los grupos válidos y aceptaba publicar un grupo suprimido) y el histórico append-only bloqueaba también las eliminaciones en cascada.</div>
+  </section>
+
+  <section>
+    <div class="sec-head">
+      <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v4M12 18v4M4.9 4.9l2.8 2.8M16.3 16.3l2.8 2.8M2 12h4M18 12h4M4.9 19.1l2.8-2.8M16.3 7.7l2.8-2.8"/></svg></div>
+      <div>
+        <h2>Qué queda</h2>
+        <p class="muted">El núcleo está en pie. Falta que la aplicación hable el idioma de la red.</p>
+      </div>
+    </div>
+    <div class="card">
+      <ol class="timeline">
+        <li class="done"><strong>Proyecto canónico, esquema y privacidad</strong><p>Hecho y verificado en el servidor: 6 migraciones, RLS, k = 5, 28/28.</p></li>
+        <li><strong>Adaptar la capa de datos de la aplicación</strong><p>264 referencias al modelo de workspaces en 25 ficheros. Es el siguiente incremento; al terminar, <span class="mono">NEXT_PUBLIC_*</span> pasan al proyecto B.</p></li>
+        <li><strong>Pantallas de socios y equipos</strong><p>Sustituir la gestión de miembros por el árbol de socios, con patrocinio y equipos.</p></li>
+        <li><strong>Verticales sobre el núcleo común</strong><p>Energía, seguros y seguridad con sus etapas, sus datos de cliente y sus particularidades de cumplimiento.</p></li>
+      </ol>
+    </div>
+  </section>
+
+  <div class="foot">
+    <p>Verificación en vivo: <code>node scripts/verify_privacy_b.mjs</code> · Aplicación del esquema: <code>node scripts/apply_migrations_b.mjs</code> · Decisión completa en <code>docs/DECISION-modelo-de-red.md</code></p>
+    <p>Aviso operativo: los proyectos Supabase gratuitos se pausan tras 7 días sin uso y dejan de resolver DNS. Se reanuda con <code>node scripts/restore_project_b.mjs</code>.</p>
+  </div>
+
+</div>
+</body>
+</html>
