@@ -4,8 +4,9 @@ CRM SaaS multvertical para gestión comercial: servicios esenciales (energía,
 seguros, seguridad) y redes de distribución / venta directa, sobre un núcleo
 común preparado para multitenancy desde el origen.
 
-Fase actual: **Fase 1 — núcleo CRM** (núcleo común primero, verticales
-después).
+Fase actual: **Fase 2 — verticales**. El núcleo CRM (Fase 1) está cerrado y
+verificado en el servidor; sobre él se ha añadido la capa de dominio de los
+sectores y el catálogo de ofertas por vertical.
 
 ## Requisitos
 
@@ -27,22 +28,23 @@ Abrir http://localhost:3000.
 ```bash
 npm run typecheck   # tsc --noEmit
 npm run lint        # eslint .  (0 errores, 0 avisos)
-npm run test        # vitest run  (59 pruebas, incluidas las críticas en vivo)
+npm run test        # vitest run  (88 pruebas, incluidas las críticas en vivo)
 npm run build       # next build (25 rutas)
 python scripts/check_migrations.py          # verificación estática del SQL
 python scripts/selftest_check_migrations.py  # autocomprobación del verificador
 node scripts/verify_privacy_b.mjs           # privacidad en el servidor (28 reglas)
 node scripts/verify_data_layer_b.mjs        # capa de datos en el servidor (27 reglas)
 node scripts/verify_fase1_b.mjs             # cierre de la Fase 1 en el servidor (22 reglas)
+node scripts/verify_fase2_b.mjs             # verticales y catálogo en el servidor (22 reglas)
 ```
 
 Las verificaciones de Node deben quedar en verde antes de dar por cerrada una
 entrega. El verificador de migraciones **no** sustituye a ejecutar el SQL
 contra PostgreSQL: solo detecta fallos estructurales.
 
-Las tres verificaciones en vivo (`verify_privacy_b.mjs`, `verify_data_layer_b.mjs`
-y `verify_fase1_b.mjs`) comparten el mismo proyecto, así que **no pueden
-ejecutarse en paralelo**: por eso `vitest.config.mts` fija
+Las verificaciones en vivo (`verify_privacy_b.mjs`, `verify_data_layer_b.mjs`,
+`verify_fase1_b.mjs` y `verify_fase2_b.mjs`) comparten el mismo proyecto, así que
+**no pueden ejecutarse en paralelo**: por eso `vitest.config.mts` fija
 `fileParallelism: false`. Cada una usa sus propias cuentas y sus propios nodos de
 socio, de modo que una no borra el escenario de otra. Todas son idempotentes:
 montan su propio escenario y lo limpian, y se pueden repetir en cualquier
@@ -173,13 +175,81 @@ El registro de actividad (`/activity/new`) y la ficha de contacto permiten
 arrancar desde una plantilla: el guion se copia al formulario y el contacto,
 la oportunidad y la fecha los elige quien registra.
 
+## Fase 2: verticales, atributos sectoriales y catálogo de ofertas
+
+Cada vertical (energía, seguros, seguridad) necesita datos propios —el CUPS y
+la potencia en una oferta de luz, la cobertura en un seguro— sin que añadir una
+vertical obligue a tocar el esquema. La Fase 2 resuelve eso en dos piezas
+separadas, con vocabularios separados a propósito.
+
+### Atributos sectoriales: `sector_data` (`jsonb`)
+
+Leads y contactos llevan una columna `sector_data` con los atributos propios de
+su vertical. Añadir un vertical, o cambiar sus campos, **no requiere
+migración**: es un objeto JSON validado por el dominio.
+
+- El **vocabulario vive en el dominio** (`src/lib/domain/sectors.ts`), no en la
+  base de datos: define las claves válidas y las obligatorias de cada vertical.
+  La base de datos solo exige que sea un objeto JSON.
+- Los valores son **planos** (texto, número, booleano). Se rechazan objetos y
+  listas anidadas: `sector_data` puede acabar conteniendo datos personales y
+  no debe poder esconder un payload.
+- Los atributos son **de cartera**: respetan el aislamiento por `partner_id`.
+  Un socio no lee los de otro, ni el titular de la red.
+- La obligatoriedad es **opt-in** (`requireSectorFields`, por defecto `false`):
+  los formularios actuales aún no capturan atributos y no deben romperse. Cuando
+  se exige, el error nombra los campos que faltan con su etiqueta legible.
+
+### Catálogo de ofertas: `public.vertical_offers`
+
+El catálogo es **configuración de la red**, no un dato de cartera. Lo define el
+titular; lo lee toda la red.
+
+| | Lectura | Escritura / borrado |
+| --- | --- | --- |
+| Titular | Toda la red | Sí |
+| Socio | Toda la red | No |
+
+- `owner_id` + `service_vertical` + `code` con unicidad: el mismo código puede
+  existir en otro vertical.
+- `attributes` (`jsonb`) usa **vocabulario libre del producto**, no las claves
+  sectoriales del lead: el catálogo se controla por forma (primitivos, 2 niveles
+  de contenedores, límites de tamaño), porque es de lectura para toda la red.
+- RLS propia (4 políticas) y `revoke` de `anon`: el catálogo no es una tabla
+  pública por accidento.
+
+### Coherencia vertical-etapa, impuesta por la base de datos
+
+Un lead de energía no puede estar en una etapa de seguridad. La regla vive en
+PostgreSQL, no en el frontend:
+
+- `pipeline_stages` con unicidad `(owner_id, id, service_vertical)`.
+- FK compuesta `leads(owner_id, stage_id, service_vertical)`.
+- FK compuesta `leads(owner_id, offer_id) → vertical_offers(owner_id, id)`.
+
+La coherencia es **por identificador, no por nombre**: dos verticales pueden
+tener etapas con el mismo nombre y siguen siendo distintas. La BD también
+rechaza un lead que apunte a una etapa de otra red.
+
+### Lo que la Fase 2 todavía no hace
+
+- Los **formularios** de oportunidad y contacto aún no capturan los atributos
+  sectoriales: el dominio y el repositorio ya los admiten, la interfaz no.
+- Las **métricas no segmentan por vertical**: `computePortfolioMetrics`,
+  `buildStageDistribution` y `getPortfolioSummary` no filtran por sector.
+
+Verificación en vivo: `node scripts/verify_fase2_b.mjs` (22 reglas contra el
+servidor real: catálogo creado por el titular, rechazo de duplicados, lectura de
+socio sin escritura, aislamiento de `sector_data` por cartera, FK compuesta que
+rechaza el cruce de vertical, rechazo de `sector_data` no-objeto).
+
 ## Estado real
 
 Ver `docs/` y `docs/DECISION-modelo-de-red.md` para el detalle de hallazgos,
 decisiones y riesgos.
 
 El esquema del modelo de red **está aplicado y verificado en el servidor**:
-10 migraciones versionadas en `supabase/migrations/`, aplicadas en el proyecto B
+11 migraciones versionadas en `supabase/migrations/`, aplicadas en el proyecto B
 y comprobadas contra PostgreSQL. El historial del proyecto
 (`supabase_migrations.schema_migrations`) se mantiene sincronizado con los
 ficheros del repositorio mediante `node scripts/sync_migration_history.mjs`.
@@ -190,7 +260,9 @@ objeciones, plantillas, socios y onboarding leen y escriben a través del
 repositorio, y `NEXT_PUBLIC_*` apunta al proyecto B.
 
 Pendiente conocido: la gestión de roles de administrador y el empaquetado de
-la aplicación (Fase 5) siguen fuera de alcance.
+la aplicación (Fase 5) siguen fuera de alcance. En la Fase 2 quedan por
+hacer la captura de atributos en los formularios y la segmentación por
+vertical en las métricas.
 
 ### Rotación de la clave de servidor
 

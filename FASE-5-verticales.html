@@ -1,0 +1,491 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>NEXUS NETWORK CRM · Fase 2 · Verticales y catálogo</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display&family=Outfit:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+<style>
+  :root{
+    --bg:#f7f5f0;
+    --card:#ffffff;
+    --line:#e9e3d6;
+    --line-soft:#f1ece1;
+    --primary:#2f6f5e;
+    --primary-soft:rgba(47,111,94,.08);
+    --primary-mid:rgba(47,111,94,.20);
+    --ink:#14171e;
+    --body:#3a4256;
+    --muted:#7c7a72;
+    --warn:#b06367;
+    --warn-soft:rgba(176,99,103,.10);
+    --radius:16px;
+  }
+  *{box-sizing:border-box;}
+  html,body{margin:0;padding:0;}
+  body{
+    background:var(--bg);
+    color:var(--body);
+    font-family:'Outfit',system-ui,sans-serif;
+    font-size:16px;
+    line-height:1.6;
+    -webkit-font-smoothing:antialiased;
+  }
+  .wrap{max-width:1080px;margin:0 auto;padding:56px 24px 96px;}
+  h1,h2,h3{font-family:'DM Serif Display',Georgia,serif;font-weight:400;color:var(--ink);letter-spacing:-.005em;}
+  h1{font-size:clamp(30px,4.6vw,46px);line-height:1.12;margin:0 0 14px;}
+  h2{font-size:clamp(22px,2.8vw,29px);line-height:1.2;margin:0 0 6px;}
+  h3{font-size:18px;margin:0 0 4px;}
+  p{margin:0 0 12px;}
+  .lede{font-size:18px;max-width:64ch;margin-bottom:10px;}
+  .muted{color:var(--muted);font-size:14px;}
+  code,.mono{font-family:'JetBrains Mono',monospace;}
+  .kicker{
+    font-family:'JetBrains Mono',monospace;font-size:12px;letter-spacing:.14em;
+    text-transform:uppercase;color:var(--primary);margin-bottom:14px;
+  }
+  .hero{border-bottom:1px solid var(--line);padding-bottom:40px;margin-bottom:52px;}
+  .verdict{
+    display:inline-flex;align-items:center;gap:10px;
+    background:var(--primary-soft);color:var(--primary);
+    border:1px solid var(--primary-mid);
+    border-radius:999px;padding:7px 16px;font-size:14px;font-weight:500;margin-bottom:22px;
+  }
+  .verdict svg{width:16px;height:16px;}
+  section{margin-bottom:60px;}
+  .sec-head{display:flex;align-items:flex-start;gap:14px;margin-bottom:24px;}
+  .sec-head .ic{
+    flex:0 0 auto;width:34px;height:34px;border-radius:9px;
+    background:var(--primary-soft);color:var(--primary);
+    display:flex;align-items:center;justify-content:center;margin-top:2px;
+  }
+  .sec-head .ic svg{width:18px;height:18px;}
+  .card{
+    background:var(--card);border:1px solid var(--line);border-radius:var(--radius);
+    padding:26px;box-shadow:0 2px 8px rgba(0,0,0,.04);
+  }
+  .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:26px;}
+  @media(max-width:760px){.stats{grid-template-columns:repeat(2,1fr);}}
+  .stat{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px 16px;}
+  .stat .n{font-family:'DM Serif Display',serif;font-size:32px;color:var(--primary);line-height:1;}
+  .stat .l{font-size:13px;color:var(--muted);margin-top:6px;}
+
+  .layout{display:grid;grid-template-columns:1.25fr 1fr;gap:18px;align-items:start;}
+  @media(max-width:900px){.layout{grid-template-columns:1fr;}}
+  .layout-wide{display:grid;grid-template-columns:1fr 1.25fr;gap:18px;align-items:start;}
+  @media(max-width:900px){.layout-wide{grid-template-columns:1fr;}}
+
+  .rules{list-style:none;margin:0;padding:0;}
+  .rules li{
+    display:flex;gap:12px;padding:11px 0;border-bottom:1px dashed var(--line);
+    font-size:14.5px;
+  }
+  .rules li:last-child{border-bottom:0;}
+  .rules svg{width:17px;height:17px;flex:0 0 auto;color:var(--primary);margin-top:3px;}
+  .rules .warn-ic{color:var(--warn);}
+
+  table{width:100%;border-collapse:collapse;font-size:14.5px;}
+  th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line-soft);vertical-align:top;}
+  th{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);font-weight:600;}
+  tbody tr:last-child td{border-bottom:0;}
+  td.mono{font-size:13.5px;}
+  .cell-yes{color:var(--primary);font-weight:600;}
+  .cell-no{color:var(--muted);}
+  .cell-yes svg,.cell-no svg{width:16px;height:16px;vertical-align:-3px;margin-right:6px;}
+
+  .bench{display:grid;grid-template-columns:180px 1fr 92px;gap:12px;align-items:center;padding:7px 0;}
+  .bench-track{height:16px;background:var(--line-soft);border-radius:6px;overflow:hidden;}
+  .bench-fill{height:100%;background:var(--primary);border-radius:6px;}
+  .bench-fill.alt{background:var(--primary-mid);}
+  .bench-val{font-family:'JetBrains Mono',monospace;font-size:13px;color:var(--ink);text-align:right;}
+  .bench-label{font-size:14.5px;color:var(--ink);}
+
+  .timeline{list-style:none;padding:0;margin:0;position:relative;}
+  .timeline::before{content:"";position:absolute;left:8px;top:6px;bottom:6px;width:2px;background:var(--primary);opacity:.35;}
+  .timeline li{position:relative;padding:0 0 26px 32px;}
+  .timeline li::before{
+    content:"";position:absolute;left:2px;top:4px;width:14px;height:14px;border-radius:50%;
+    background:var(--bg);border:2px solid var(--primary);
+  }
+  .timeline li.done::before{background:var(--primary);}
+  .timeline li.pending::before{border-color:var(--muted);}
+  .timeline .when{font-family:'JetBrains Mono',monospace;font-size:12px;color:var(--muted);}
+  .timeline strong{color:var(--ink);font-weight:600;}
+
+  .callout{
+    background:var(--warn-soft);border:1px solid rgba(176,99,103,.28);
+    border-radius:14px;padding:20px 22px;
+  }
+  .callout h3{color:var(--warn);font-size:16px;}
+  .callout ol{margin:10px 0 0;padding-left:20px;font-size:14.5px;}
+  .callout li{margin-bottom:6px;}
+  .callout code{font-size:13px;background:#fff;padding:2px 6px;border-radius:5px;border:1px solid var(--line);}
+
+  .kv{display:grid;grid-template-columns:150px 1fr;row-gap:10px;column-gap:16px;margin:0;}
+  .kv dt{color:var(--muted);border-bottom:1px dashed var(--line);padding-bottom:8px;}
+  .kv dd{margin:0;border-bottom:1px dashed var(--line);padding-bottom:8px;}
+
+  figure{margin:0;}
+  figcaption{font-size:13px;color:var(--muted);margin-top:12px;}
+  .diagram{width:100%;height:auto;display:block;}
+
+  .pill{
+    display:inline-block;font-family:'JetBrains Mono',monospace;font-size:12px;
+    border-radius:999px;padding:3px 10px;border:1px solid var(--primary-mid);
+    background:var(--primary-soft);color:var(--primary);
+  }
+
+  footer{border-top:1px solid var(--line);padding-top:22px;color:var(--muted);font-size:13.5px;}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header class="hero">
+    <p class="kicker">Nexus Network CRM · Fase 2</p>
+    <div class="verdict">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+      22/22 reglas verificadas contra el servidor real · 88 pruebas automáticas
+    </div>
+    <h1>Cada vertical con sus datos, sin romper el núcleo</h1>
+    <p class="lede">
+      Energía, seguros y seguridad necesitan atributos que los demás no tienen.
+      La Fase 2 los da sin tocar el esquema: los atributos viajan en una columna
+      <span class="mono">jsonb</span> y el catálogo de ofertas se convierte en
+      configuración de la red, legible por todos y escribible solo por el titular.
+    </p>
+    <p class="muted">
+      Lo que no ha cambiado: la privacidad sigue siendo una regla del servidor.
+      Los atributos sectoriales son de cartera, así que un socio no lee los de
+      otro, y el catálogo no expone datos personales porque no los contiene.
+    </p>
+  </header>
+
+  <section>
+    <div class="stats">
+      <div class="stat"><div class="n">11</div><div class="l">migraciones en el proyecto B</div></div>
+      <div class="stat"><div class="n">2</div><div class="l">columnas <span class="mono">jsonb</span> nuevas</div></div>
+      <div class="stat"><div class="n">22</div><div class="l">reglas de Fase 2 en verde</div></div>
+      <div class="stat"><div class="n">0</div><div class="l">migraciones por añadir un vertical</div></div>
+    </div>
+  </section>
+
+  <section>
+    <div class="sec-head">
+      <div class="ic">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16v16H4z"/><path d="M4 9h16M9 20V9"/></svg>
+      </div>
+      <div>
+        <h2>Dos vocabularios, dos finalidades distintas</h2>
+        <p class="muted">El error más caro de esta fase habría sido mezclar los dos. Están separados a propósito.</p>
+      </div>
+    </div>
+
+    <figure>
+      <svg class="diagram" viewBox="0 0 1000 330" role="img" aria-label="Diagrama: los atributos sectoriales del lead y los atributos del catálogo de ofertas son capas distintas">
+        <defs>
+          <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M0 0 L10 5 L0 10 z" fill="#2f6f5e" opacity="0.6"/>
+          </marker>
+        </defs>
+
+        <!-- columna izquierda: sector_data -->
+        <rect x="8" y="18" width="470" height="296" rx="14" fill="#ffffff" stroke="#e9e3d6"/>
+        <text x="30" y="48" font-family="JetBrains Mono, monospace" font-size="12" fill="#7c7a72" letter-spacing="1.4">CAPA 1 · DOMINIO</text>
+        <text x="30" y="76" font-family="DM Serif Display, serif" font-size="21" fill="#14171e">Atributos sectoriales</text>
+        <text x="30" y="98" font-family="JetBrains Mono, monospace" font-size="13" fill="#2f6f5e">leads.sector_data · contacts.sector_data</text>
+
+        <rect x="30" y="118" width="200" height="84" rx="10" fill="rgba(47,111,94,.08)" stroke="rgba(47,111,94,.28)"/>
+        <text x="46" y="144" font-family="Outfit, sans-serif" font-size="14.5" font-weight="600" fill="#14171e">Energia</text>
+        <text x="46" y="165" font-family="JetBrains Mono, monospace" font-size="12" fill="#3a4256">potencia_kw *</text>
+        <text x="46" y="183" font-family="JetBrains Mono, monospace" font-size="12" fill="#3a4256">cups · consumo_anual_kwh</text>
+
+        <rect x="246" y="118" width="200" height="84" rx="10" fill="rgba(47,111,94,.08)" stroke="rgba(47,111,94,.28)"/>
+        <text x="262" y="144" font-family="Outfit, sans-serif" font-size="14.5" font-weight="600" fill="#14171e">Seguros</text>
+        <text x="262" y="165" font-family="JetBrains Mono, monospace" font-size="12" fill="#3a4256">numero_riesgo * · tipo_seguro *</text>
+        <text x="262" y="183" font-family="JetBrains Mono, monospace" font-size="12" fill="#3a4256">prima_anual · capital_asegurado</text>
+
+        <rect x="30" y="216" width="200" height="84" rx="10" fill="rgba(47,111,94,.08)" stroke="rgba(47,111,94,.28)"/>
+        <text x="46" y="242" font-family="Outfit, sans-serif" font-size="14.5" font-weight="600" fill="#14171e">Seguridad</text>
+        <text x="46" y="263" font-family="JetBrains Mono, monospace" font-size="12" fill="#3a4256">tipo_instalacion *</text>
+        <text x="46" y="281" font-family="JetBrains Mono, monospace" font-size="12" fill="#3a4256">numero_zonas · numero_camaras</text>
+
+        <rect x="246" y="216" width="200" height="84" rx="10" fill="#f7f5f0" stroke="#e9e3d6"/>
+        <text x="262" y="242" font-family="Outfit, sans-serif" font-size="14.5" font-weight="600" fill="#14171e">General</text>
+        <text x="262" y="263" font-family="Outfit, sans-serif" font-size="13" fill="#7c7a72">Sin atributos: un lead</text>
+        <text x="262" y="283" font-family="Outfit, sans-serif" font-size="13" fill="#7c7a72">sin vertical sigue siendo válido</text>
+
+        <!-- columna derecha: catálogo -->
+        <rect x="522" y="18" width="470" height="296" rx="14" fill="#ffffff" stroke="#e9e3d6"/>
+        <text x="544" y="48" font-family="JetBrains Mono, monospace" font-size="12" fill="#7c7a72" letter-spacing="1.4">CAPA 2 · CONFIGURACIÓN DE RED</text>
+        <text x="544" y="76" font-family="DM Serif Display, serif" font-size="21" fill="#14171e">Catálogo de ofertas</text>
+        <text x="544" y="98" font-family="JetBrains Mono, monospace" font-size="13" fill="#2f6f5e">public.vertical_offers</text>
+
+        <rect x="544" y="118" width="426" height="96" rx="10" fill="#f7f5f0" stroke="#e9e3d6"/>
+        <text x="562" y="144" font-family="Outfit, sans-serif" font-size="14.5" font-weight="600" fill="#14171e">Atributos de la oferta</text>
+        <text x="562" y="167" font-family="JetBrains Mono, monospace" font-size="12" fill="#3a4256">attributes jsonb → claves libres del producto</text>
+        <text x="562" y="189" font-family="JetBrains Mono, monospace" font-size="12" fill="#3a4256">incluye_instalacion · margen_anual · dias_entrega</text>
+
+        <rect x="544" y="230" width="426" height="70" rx="10" fill="rgba(176,99,103,.07)" stroke="rgba(176,99,103,.25)"/>
+        <text x="562" y="256" font-family="Outfit, sans-serif" font-size="14.5" font-weight="600" fill="#b06367">No es el mismo vocabulario</text>
+        <text x="562" y="278" font-family="Outfit, sans-serif" font-size="13" fill="#3a4256">Una oferta no es un lead: el producto define sus campos.</text>
+
+        <text x="1000" y="200" text-anchor="end" font-family="Outfit, sans-serif" font-size="12.5" fill="#7c7a72">El catálogo se valida por FORMA, el lead por CLAVE</text>
+      </svg>
+      <figcaption>
+        Los atributos de un lead usan el vocabulario del vertical (lo define el dominio);
+        los atributos de una oferta usan vocabulario libre del producto (lo define el titular).
+        Mezclarlos habría hecho que una oferta exigiera CUPS.
+      </figcaption>
+    </figure>
+  </section>
+
+  <section>
+    <div class="sec-head">
+      <div class="ic">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/></svg>
+      </div>
+      <div>
+        <h2>Quién ve qué</h2>
+        <p class="muted">El catálogo es de la red; los atributos sectoriales son de la cartera.</p>
+      </div>
+    </div>
+
+    <div class="layout">
+      <div class="card">
+        <h3>Reglas de lectura y escritura</h3>
+        <table>
+          <thead>
+            <tr><th>Dato</th><th>Titular</th><th>Socio</th><th>Aislamiento</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><b>Catálogo de ofertas</b><br /><span class="muted">configuración de red</span></td>
+              <td class="cell-yes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>Lee y escribe</td>
+              <td class="cell-yes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>Solo lee</td>
+              <td class="cell-no">Abierto a la red</td>
+            </tr>
+            <tr>
+              <td><b>Atributos sectoriales</b><br /><span class="muted">dato de cartera</span></td>
+              <td class="cell-no"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg>No ve carteras ajenas</td>
+              <td class="cell-yes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>Solo los suyos</td>
+              <td class="cell-no">Cartera privada</td>
+            </tr>
+            <tr>
+              <td><b>Referencia a una oferta</b><br /><span class="muted"><span class="mono">leads.offer_id</span></span></td>
+              <td class="cell-no">—</td>
+              <td class="cell-yes">Puede apuntar al catálogo</td>
+              <td class="cell-no">FK por red</td>
+            </tr>
+          </tbody>
+        </table>
+        <p class="muted" style="margin-top:14px">
+          Comprobado en vivo: el socio A lee las 2 ofertas de la red y recibe
+          HTTP 403 al intentar escribir; el socio B ve 0 leads y 0 contactos del
+          socio A, con atributos sectoriales o sin ellos.
+        </p>
+      </div>
+
+      <div class="card">
+        <h3>Campos por vertical</h3>
+        <p class="muted">El dominio es la fuente de verdad de las claves válidas y obligatorias.</p>
+        <div style="margin-top:14px">
+          <div class="bench">
+            <span class="bench-label">Energía</span>
+            <div class="bench-track"><div class="bench-fill" style="width:100%"></div></div>
+            <span class="bench-val">5 · 1 *</span>
+          </div>
+          <div class="bench">
+            <span class="bench-label">Seguros</span>
+            <div class="bench-track"><div class="bench-fill" style="width:100%"></div></div>
+            <span class="bench-val">5 · 2 *</span>
+          </div>
+          <div class="bench">
+            <span class="bench-label">Seguridad</span>
+            <div class="bench-track"><div class="bench-fill" style="width:80%"></div></div>
+            <span class="bench-val">4 · 1 *</span>
+          </div>
+          <div class="bench">
+            <span class="bench-label">General</span>
+            <div class="bench-track"><div class="bench-fill alt" style="width:6%"></div></div>
+            <span class="bench-val">0 · 0 *</span>
+          </div>
+        </div>
+        <p class="muted" style="margin-top:14px">
+          <span class="mono">*</span> obligatorios. La obligatoriedad es
+          <b>opt-in</b> (<span class="mono">requireSectorFields</span>, por
+          defecto <span class="mono">false</span>): los formularios actuales aún
+          no capturan atributos y no deben romperse.
+        </p>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="sec-head">
+      <div class="ic">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 3 7v10l9 5 9-5V7z"/><path d="m3 7 9 5 9-5M12 12v10"/></svg>
+      </div>
+      <div>
+        <h2>La coherencia vertical-etapa la impone la base de datos</h2>
+        <p class="muted">Un lead de energía en una etapa de seguridad no es un dato sucio: es un imposible.</p>
+      </div>
+    </div>
+
+    <figure>
+      <svg class="diagram" viewBox="0 0 1000 300" role="img" aria-label="Diagrama: la clave foránea compuesta valida owner_id, stage_id y service_vertical a la vez">
+        <text x="10" y="24" font-family="JetBrains Mono, monospace" font-size="12" fill="#7c7a72">LEADS</text>
+
+        <rect x="10" y="38" width="960" height="58" rx="10" fill="#ffffff" stroke="#e9e3d6"/>
+        <rect x="10" y="38" width="196" height="58" rx="10" fill="rgba(47,111,94,.08)" stroke="rgba(47,111,94,.28)"/>
+        <text x="28" y="64" font-family="JetBrains Mono, monospace" font-size="13" fill="#14171e">owner_id</text>
+        <text x="28" y="82" font-family="Outfit, sans-serif" font-size="12" fill="#7c7a72">red</text>
+
+        <rect x="218" y="38" width="196" height="58" rx="10" fill="rgba(47,111,94,.08)" stroke="rgba(47,111,94,.28)"/>
+        <text x="236" y="64" font-family="JetBrains Mono, monospace" font-size="13" fill="#14171e">stage_id</text>
+        <text x="236" y="82" font-family="Outfit, sans-serif" font-size="12" fill="#7c7a72">etapa</text>
+
+        <rect x="426" y="38" width="196" height="58" rx="10" fill="rgba(47,111,94,.08)" stroke="rgba(47,111,94,.28)"/>
+        <text x="444" y="64" font-family="JetBrains Mono, monospace" font-size="13" fill="#14171e">service_vertical</text>
+        <text x="444" y="82" font-family="Outfit, sans-serif" font-size="12" fill="#7c7a72">vertical</text>
+
+        <rect x="634" y="38" width="336" height="58" rx="10" fill="rgba(47,111,94,.08)" stroke="rgba(47,111,94,.28)"/>
+        <text x="652" y="64" font-family="JetBrains Mono, monospace" font-size="13" fill="#14171e">offer_id → vertical_offers</text>
+        <text x="652" y="82" font-family="Outfit, sans-serif" font-size="12" fill="#7c7a72">oferta de la misma red</text>
+
+        <path d="M300 96 L300 138" stroke="#2f6f5e" stroke-width="1.6" opacity="0.6" marker-end="url(#ar)"/>
+        <path d="M524 96 L524 138" stroke="#2f6f5e" stroke-width="1.6" opacity="0.6" marker-end="url(#ar)"/>
+
+        <rect x="10" y="140" width="612" height="64" rx="10" fill="#ffffff" stroke="#e9e3d6"/>
+        <text x="28" y="166" font-family="JetBrains Mono, monospace" font-size="13" fill="#14171e">FK compuesta → pipeline_stages (owner_id, id, service_vertical)</text>
+        <text x="28" y="188" font-family="Outfit, sans-serif" font-size="12.5" fill="#7c7a72">La etapa pertenece a la red, y a ese vertical exacto</text>
+
+        <rect x="634" y="140" width="336" height="64" rx="10" fill="#ffffff" stroke="#e9e3d6"/>
+        <text x="652" y="166" font-family="JetBrains Mono, monospace" font-size="13" fill="#14171e">FK compuesta → vertical_offers (owner_id, id)</text>
+        <text x="652" y="188" font-family="Outfit, sans-serif" font-size="12.5" fill="#7c7a72">La oferta es de esta red</text>
+
+        <!-- casos -->
+        <text x="10" y="240" font-family="JetBrains Mono, monospace" font-size="12" fill="#7c7a72">TRES CASOS COMPROBADOS EN EL SERVIDOR</text>
+
+        <g>
+          <rect x="10" y="252" width="314" height="40" rx="9" fill="rgba(47,111,94,.08)" stroke="rgba(47,111,94,.28)"/>
+          <text x="26" y="277" font-family="Outfit, sans-serif" font-size="13" fill="#14171e">Energía en etapa de energía → aceptado</text>
+        </g>
+        <g>
+          <rect x="336" y="252" width="314" height="40" rx="9" fill="rgba(176,99,103,.07)" stroke="rgba(176,99,103,.25)"/>
+          <text x="352" y="277" font-family="Outfit, sans-serif" font-size="13" fill="#14171e">Energía en etapa de seguridad → rechazado</text>
+        </g>
+        <g>
+          <rect x="662" y="252" width="308" height="40" rx="9" fill="rgba(176,99,103,.07)" stroke="rgba(176,99,103,.25)"/>
+          <text x="678" y="277" font-family="Outfit, sans-serif" font-size="13" fill="#14171e">Etapa de otra red → rechazado</text>
+        </g>
+      </svg>
+      <figcaption>
+        La coherencia es <b>por identificador, no por nombre</b>: dos verticales
+        pueden tener etapas con el mismo nombre y siguen siendo etapas distintas.
+      </figcaption>
+    </figure>
+  </section>
+
+  <section>
+    <div class="sec-head">
+      <div class="ic">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 11 3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+      </div>
+      <div>
+        <h2>Cuatro fallos que el dominio destapó</h2>
+        <p class="muted">Ninguno se habría visto sin ejecutar las reglas contra el servidor real.</p>
+      </div>
+    </div>
+
+    <div class="card">
+      <ul class="rules">
+        <li>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z"/><path d="M12 9v4M12 17h.01"/></svg>
+          <span><b>El catálogo filtraba con el vocabulario equivocado.</b> Las ofertas se validaban con las reglas del lead, de modo que una clave libre del producto como <span class="mono">incluye_instalacion</span> se descartaba al guardarla. Ahora el catálogo tiene su propio vocabulario, con control de forma: primitivos, dos niveles de contenedores y límites de tamaño.</span>
+        </li>
+        <li>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z"/><path d="M12 9v4M12 17h.01"/></svg>
+          <span><b>Editar borraba datos que no se enviaban.</b> Una actualización de un lead sin <span class="mono">sector_data</span> vaciaba los atributos que ya tenía; lo mismo con <span class="mono">offer_id</span> y con los atributos del catálogo. Ahora las ediciones parciales conservan lo que no se toca.</span>
+        </li>
+        <li>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z"/><path d="M12 9v4M12 17h.01"/></svg>
+          <span><b>Un objeto o una lista podían esconderse dentro de <span class="mono">sector_data</span>.</b> Como esta columna puede acabar conteniendo datos personales, el dominio la mantiene plana: solo texto, número y booleano.</span>
+        </li>
+        <li>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z"/><path d="M12 9v4M12 17h.01"/></svg>
+          <span><b>El error de obligatoriedad no decía qué faltaba.</b> Ahora el error nombra los campos que faltan con su etiqueta legible, no con la clave técnica.</span>
+        </li>
+      </ul>
+    </div>
+  </section>
+
+  <section>
+    <div class="sec-head">
+      <div class="ic">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>
+      </div>
+      <div>
+        <h2>Dónde está el proyecto</h2>
+        <p class="muted">La Fase 2 cierra el modelo de datos y el dominio. La interfaz va después.</p>
+      </div>
+    </div>
+
+    <div class="layout-wide">
+      <div class="card">
+        <h3>Qué queda pendiente</h3>
+        <div class="callout" style="margin-top:12px">
+          <h3>Dos huecos, conocidos y acotados</h3>
+          <ol>
+            <li><b>Los formularios no capturan atributos.</b> El dominio y el repositorio ya los admiten, pero las pantallas de oportunidad y contacto no los piden todavía. La obligatoriedad sigue siendo opt-in por eso.</li>
+            <li><b>Las métricas no segmentan por vertical.</b> <span class="mono">computePortfolioMetrics</span>, <span class="mono">buildStageDistribution</span> y <span class="mono">getPortfolioSummary</span> no filtran por sector.</li>
+          </ol>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>Ruta de fases</h3>
+        <ol class="timeline" style="margin-top:14px">
+          <li class="done">
+            <span class="when">FASE 0</span><br />
+            <strong>Diagnóstico</strong>
+            <p class="muted" style="margin:2px 0 0">El punto de partida real: qué había, qué faltaba.</p>
+          </li>
+          <li class="done">
+            <span class="when">FASE 1</span><br />
+            <strong>Núcleo CRM</strong>
+            <p class="muted" style="margin:2px 0 0">Modelo de red, privacidad, capa de datos, cierre verificado.</p>
+          </li>
+          <li class="done">
+            <span class="when">FASE 2 · ESTE BLOQUE</span><br />
+            <strong>Verticales</strong>
+            <p class="muted" style="margin:2px 0 0">Atributos sectoriales, catálogo de ofertas, coherencia vertical-etapa.</p>
+          </li>
+          <li class="pending">
+            <span class="when">FASE 3</span><br />
+            <strong>Interfaz de verticales</strong>
+            <p class="muted" style="margin:2px 0 0">Captura de atributos en formularios y métricas por sector.</p>
+          </li>
+          <li class="pending">
+            <span class="when">FASE 5</span><br />
+            <strong>Empaquetado</strong>
+            <p class="muted" style="margin:2px 0 0">Roles de administrador y publicación. Fuera de alcance hoy.</p>
+          </li>
+        </ol>
+      </div>
+    </div>
+  </section>
+
+  <footer>
+    <p>
+      NEXUS NETWORK CRM · Fase 2 · Entregable de verificación.
+      Esquema y dominio verificados contra el proyecto B real: 22 reglas de Fase 2,
+      28 de privacidad, 27 de capa de datos, 22 de Fase 1, 88 pruebas automáticas,
+      0 errores de tipos y de lint.
+    </p>
+  </footer>
+</div>
+</body>
+</html>

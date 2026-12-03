@@ -108,6 +108,7 @@ export type Database = {
           id: string; owner_id: string; partner_id: string; full_name: string;
           email: string | null; phone: string | null; company: string | null;
           source: string | null; status: string; service_vertical: string;
+          sector_data: Json;
           purpose: string | null; legal_basis: string | null;
           consent_at: string | null; objection_at: string | null;
           retention_until: string | null; do_not_contact: boolean; notes: string | null;
@@ -118,6 +119,7 @@ export type Database = {
           id?: string; owner_id: string; partner_id: string; full_name: string;
           email?: string | null; phone?: string | null; company?: string | null;
           source?: string | null; status?: string; service_vertical?: string;
+          sector_data?: Json;
           purpose?: string | null; legal_basis?: string | null;
           consent_at?: string | null; objection_at?: string | null;
           retention_until?: string | null; do_not_contact?: boolean; notes?: string | null;
@@ -127,6 +129,7 @@ export type Database = {
         {
           full_name?: string; email?: string | null; phone?: string | null; company?: string | null;
           source?: string | null; status?: string; service_vertical?: string;
+          sector_data?: Json;
           purpose?: string | null; legal_basis?: string | null;
           consent_at?: string | null; objection_at?: string | null;
           retention_until?: string | null; do_not_contact?: boolean; notes?: string | null;
@@ -159,10 +162,34 @@ export type Database = {
           is_won?: boolean; is_lost?: boolean; is_active?: boolean; updated_at?: string;
         }
       >;
+      vertical_offers: Table<
+        {
+          id: string; owner_id: string; service_vertical: string; code: string;
+          name: string; description: string | null; category: string | null;
+          reference_price: number | null; currency: string; attributes: Json;
+          is_active: boolean; created_at: string; updated_at: string;
+          deleted_at: string | null; deleted_by: string | null; deletion_reason: string | null;
+        },
+        {
+          id?: string; owner_id: string; service_vertical: string; code: string; name: string;
+          description?: string | null; category?: string | null;
+          reference_price?: number | null; currency?: string; attributes?: Json;
+          is_active?: boolean; created_at?: string; updated_at?: string;
+          deleted_at?: string | null; deleted_by?: string | null; deletion_reason?: string | null;
+        },
+        {
+          service_vertical?: string; code?: string; name?: string;
+          description?: string | null; category?: string | null;
+          reference_price?: number | null; currency?: string; attributes?: Json;
+          is_active?: boolean; updated_at?: string;
+          deleted_at?: string | null; deleted_by?: string | null; deletion_reason?: string | null;
+        }
+      >;
       leads: Table<
         {
           id: string; owner_id: string; partner_id: string; contact_id: string | null;
           stage_id: string; title: string; service_vertical: string; priority: number;
+          offer_id: string | null; sector_data: Json;
           qualification_score: number | null; estimated_value: number | null;
           currency: string; expected_close_date: string | null; next_action_at: string | null;
           next_action_description: string | null; closed_at: string | null; notes: string | null;
@@ -172,6 +199,7 @@ export type Database = {
         {
           id?: string; owner_id: string; partner_id: string; contact_id?: string | null;
           stage_id: string; title: string; service_vertical?: string; priority?: number;
+          offer_id?: string | null; sector_data?: Json;
           qualification_score?: number | null; estimated_value?: number | null;
           currency?: string; expected_close_date?: string | null; next_action_at?: string | null;
           next_action_description?: string | null; closed_at?: string | null; notes?: string | null;
@@ -181,6 +209,7 @@ export type Database = {
         {
           partner_id?: string; contact_id?: string | null; stage_id?: string;
           title?: string; service_vertical?: string; priority?: number;
+          offer_id?: string | null; sector_data?: Json;
           qualification_score?: number | null; estimated_value?: number | null;
           currency?: string; expected_close_date?: string | null; next_action_at?: string | null;
           next_action_description?: string | null; closed_at?: string | null; notes?: string | null;

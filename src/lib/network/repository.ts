@@ -26,6 +26,16 @@ import {
   type PortfolioMetrics,
   type StageDistributionRow,
 } from "@/lib/domain/forecast";
+import {
+  sectorFields,
+  validateCatalogAttributes,
+  validateSectorData,
+  readCatalogAttributes,
+  readSectorData,
+  type CatalogAttributes,
+  type SectorData,
+  type SectorDataRaw,
+} from "@/lib/domain/sectors";
 
 // ---------------------------------------------------------------------------
 // Modelos de vista
@@ -47,6 +57,8 @@ export type ContactView = {
   retentionUntil: string | null;
   doNotContact: boolean;
   notes: string | null;
+  /** Atributos sectoriales del contacto, ya validados por el dominio. */
+  sectorData: SectorData;
   createdAt: string;
   updatedAt: string;
 };
@@ -66,6 +78,10 @@ export type LeadView = {
   isWon: boolean;
   isLost: boolean;
   vertical: string;
+  /** Oferta del catalogo a la que apunta el lead (si la hay). */
+  offerId: string | null;
+  /** Atributos propios del sector, ya validados por el dominio. */
+  sectorData: SectorData;
   priority: number;
   expectedCloseDate: string | null;
   nextActionAt: string | null;
@@ -165,6 +181,10 @@ export type ContactInput = {
   retentionUntil?: string | null;
   doNotContact?: boolean;
   notes?: string | null;
+  /** Atributos sectoriales del contacto. Se validan contra el vertical. */
+  sectorData?: SectorDataRaw;
+  /** Exigir los atributos sectoriales obligatorios del vertical. */
+  requireSectorFields?: boolean;
 };
 
 export type LeadInput = {
@@ -180,6 +200,18 @@ export type LeadInput = {
   nextActionAt?: string | null;
   nextActionDescription?: string | null;
   notes?: string | null;
+  /** Oferta del catalogo de la red a la que apunta el lead. */
+  offerId?: string | null;
+  /** Atributos sectoriales. Se validan contra el vertical antes de guardar. */
+  sectorData?: SectorDataRaw;
+  /**
+   * Exigir los atributos sectoriales obligatorios del vertical.
+   *
+   * Es optativo a proposito: el formulario puede ir por delante o por detras
+   * de la captura de datos. Quien lo active (el formulario de alta) recibe un
+   * error con la etiqueta de los campos que faltan.
+   */
+  requireSectorFields?: boolean;
 };
 
 // ---------------------------------------------------------------------------
@@ -202,6 +234,7 @@ function toContactView(row: {
   retention_until: string | null;
   do_not_contact: boolean;
   notes: string | null;
+  sector_data: unknown;
   created_at: string;
   updated_at: string;
 }): ContactView {
@@ -221,6 +254,7 @@ function toContactView(row: {
     retentionUntil: row.retention_until,
     doNotContact: row.do_not_contact,
     notes: row.notes,
+    sectorData: readSectorData(row.sector_data),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -233,7 +267,7 @@ export async function listContacts(
   let query = scope.supabase
     .from("contacts")
     .select(
-      "id,full_name,email,phone,company,source,status,service_vertical,purpose,legal_basis,consent_at,objection_at,retention_until,do_not_contact,notes,created_at,updated_at",
+      "id,full_name,email,phone,company,source,status,service_vertical,purpose,legal_basis,consent_at,objection_at,retention_until,do_not_contact,notes,sector_data,created_at,updated_at",
     )
     .eq("partner_id", scope.partnerId)
     .is("deleted_at", null)
@@ -259,7 +293,7 @@ export async function getContact(
   const { data, error } = await scope.supabase
     .from("contacts")
     .select(
-      "id,full_name,email,phone,company,source,status,service_vertical,purpose,legal_basis,consent_at,objection_at,retention_until,do_not_contact,notes,created_at,updated_at",
+      "id,full_name,email,phone,company,source,status,service_vertical,purpose,legal_basis,consent_at,objection_at,retention_until,do_not_contact,notes,sector_data,created_at,updated_at",
     )
     .eq("id", contactId)
     .eq("partner_id", scope.partnerId)
@@ -274,6 +308,20 @@ export async function createContact(
   scope: NetworkScope,
   input: ContactInput,
 ): Promise<string> {
+  const vertical = input.vertical ?? "other";
+  // Los atributos sectoriales siguen el mismo criterio que en los leads: se
+  // validan contra el vertical y los obligatorios solo se exigen si el
+  // formulario los pide.
+  const sector = validateSectorData(vertical, input.sectorData, {
+    strict: input.requireSectorFields ?? false,
+  });
+  if (sector.missing.length > 0) {
+    const labels = sector.missing
+      .map((key) => sectorFields(vertical).find((field) => field.key === key)?.label ?? key)
+      .join(", ");
+    throw new Error(`Faltan los atributos obligatorios de ${verticalLabel(vertical)}: ${labels}`);
+  }
+
   const { data, error } = await scope.supabase
     .from("contacts")
     .insert({
@@ -285,7 +333,7 @@ export async function createContact(
       company: input.company ?? null,
       source: input.source ?? null,
       status: input.status ?? "lead",
-      service_vertical: input.vertical ?? "other",
+      service_vertical: vertical,
       purpose: input.purpose ?? null,
       legal_basis: input.legalBasis ?? null,
       consent_at: input.consentAt ?? null,
@@ -293,6 +341,7 @@ export async function createContact(
     retention_until: input.retentionUntil ?? null,
       do_not_contact: input.doNotContact ?? false,
       notes: input.notes ?? null,
+      sector_data: sector.data,
     })
     .select("id")
     .single();
@@ -308,6 +357,13 @@ export async function updateContact(
   contactId: string,
   input: ContactInput,
 ): Promise<boolean> {
+  const vertical = input.vertical ?? "other";
+  const sector = validateSectorData(vertical, input.sectorData, { strict: false });
+
+  // Como en los leads: si no vienen atributos, no se borran los que habia.
+  const sectorDataPatch =
+    input.sectorData === undefined ? {} : { sector_data: sector.data };
+
   const { data, error } = await scope.supabase
     .from("contacts")
     .update({
@@ -317,7 +373,7 @@ export async function updateContact(
       company: input.company ?? null,
       source: input.source ?? null,
       status: input.status ?? "lead",
-      service_vertical: input.vertical ?? "other",
+      service_vertical: vertical,
       purpose: input.purpose ?? null,
       legal_basis: input.legalBasis ?? null,
       consent_at: input.consentAt ?? null,
@@ -325,6 +381,7 @@ export async function updateContact(
     retention_until: input.retentionUntil ?? null,
       do_not_contact: input.doNotContact ?? false,
       notes: input.notes ?? null,
+      ...sectorDataPatch,
     })
     .eq("id", contactId)
     .eq("partner_id", scope.partnerId)
@@ -413,7 +470,7 @@ export async function listLeads(
   let query = scope.supabase
     .from("leads")
     .select(
-      "id,title,contact_id,stage_id,service_vertical,priority,qualification_score,estimated_value,currency,expected_close_date,next_action_at,next_action_description,notes,created_at,updated_at",
+      "id,title,contact_id,stage_id,service_vertical,offer_id,sector_data,priority,qualification_score,estimated_value,currency,expected_close_date,next_action_at,next_action_description,notes,created_at,updated_at",
     )
     .eq("partner_id", scope.partnerId)
     .is("deleted_at", null)
@@ -459,6 +516,8 @@ export async function listLeads(
       isWon: stage?.isWon ?? false,
       isLost: stage?.isLost ?? false,
       vertical: lead.service_vertical,
+      offerId: lead.offer_id ?? null,
+      sectorData: readSectorData(lead.sector_data),
       priority: lead.priority,
       expectedCloseDate: lead.expected_close_date,
       nextActionAt: lead.next_action_at,
@@ -489,6 +548,19 @@ export async function getLead(scope: NetworkScope, leadId: string): Promise<Lead
 }
 
 export async function createLead(scope: NetworkScope, input: LeadInput): Promise<string> {
+  const vertical = input.vertical ?? "other";
+  // Los atributos sectoriales se validan contra el vertical: una clave de otro
+  // sector no se guarda, y los campos obligatorios deben estar presentes.
+  const sector = validateSectorData(vertical, input.sectorData, {
+    strict: input.requireSectorFields ?? false,
+  });
+  if (sector.missing.length > 0) {
+    const labels = sector.missing
+      .map((key) => sectorFields(vertical).find((field) => field.key === key)?.label ?? key)
+      .join(", ");
+    throw new Error(`Faltan los atributos obligatorios de ${verticalLabel(vertical)}: ${labels}`);
+  }
+
   const { data, error } = await scope.supabase
     .from("leads")
     .insert({
@@ -497,7 +569,9 @@ export async function createLead(scope: NetworkScope, input: LeadInput): Promise
       title: input.title,
       contact_id: input.contactId ?? null,
       stage_id: input.stageId,
-      service_vertical: input.vertical ?? "other",
+      service_vertical: vertical,
+      offer_id: input.offerId ?? null,
+      sector_data: sector.data,
       qualification_score: input.score ?? null,
       estimated_value: input.estimatedValue ?? null,
       currency: input.currency ?? "EUR",
@@ -521,13 +595,28 @@ export async function updateLead(
   leadId: string,
   input: LeadInput,
 ): Promise<boolean> {
+  const vertical = input.vertical ?? "other";
+  // Al editar no se exigen los campos obligatorios: no se invalida lo que ya
+  // existe, pero los valores siguen sin salirse del vertical.
+  const sector = validateSectorData(vertical, input.sectorData, { strict: false });
+
+  // Que no se envien atributos no significa que haya que borrarlos: una
+  // edicion que solo cambia el titulo no debe dejar el lead sin sus datos de
+  // sector ni sin la oferta del catalogo. Solo se tocan si vienen informados.
+  const sectorDataPatch =
+    input.sectorData === undefined ? {} : { sector_data: sector.data };
+  const offerPatch =
+    input.offerId === undefined ? {} : { offer_id: input.offerId };
+
   const { data, error } = await scope.supabase
     .from("leads")
     .update({
       title: input.title,
       contact_id: input.contactId ?? null,
       stage_id: input.stageId,
-      service_vertical: input.vertical ?? "other",
+      service_vertical: vertical,
+      ...offerPatch,
+      ...sectorDataPatch,
       qualification_score: input.score ?? null,
       estimated_value: input.estimatedValue ?? null,
       priority: input.priority ?? 3,
@@ -1701,4 +1790,169 @@ export async function getPortfolioSummary(
     ),
     contacts: contactsResult.count ?? 0,
   };
+}
+
+// ---------------------------------------------------------------------------
+// Catalogo de ofertas por vertical
+//
+// El catalogo es CONFIGURACION DE RED: lo define el titular de la red y lo
+// leen todos sus socios. No contiene datos de cartera, asi que su lectura no
+// abre ninguna cartera. Los atributos que trae la oferta son la DEFINICION
+// del producto (que incluye, que cobertura tiene), no los datos del cliente:
+// por eso tienen su propio vocabulario y no se contrastan contra las claves
+// del vertical. Lo que si se controla es la forma del dato, porque el catalogo
+// es de lectura para toda la red.
+// ---------------------------------------------------------------------------
+
+export type OfferView = {
+  id: string;
+  vertical: string;
+  code: string;
+  name: string;
+  description: string | null;
+  category: string | null;
+  referencePrice: number | null;
+  currency: string;
+  attributes: CatalogAttributes;
+  isActive: boolean;
+};
+
+export type OfferInput = {
+  vertical: string;
+  code: string;
+  name: string;
+  description?: string | null;
+  category?: string | null;
+  referencePrice?: number | null;
+  currency?: string;
+  attributes?: CatalogAttributes;
+  isActive?: boolean;
+};
+
+export async function listOffers(
+  scope: NetworkScope,
+  filters: { vertical?: string } = {},
+): Promise<OfferView[]> {
+  let query = scope.supabase
+    .from("vertical_offers")
+    .select(
+      "id,service_vertical,code,name,description,category,reference_price,currency,attributes,is_active",
+    )
+    .eq("owner_id", scope.networkOwnerId)
+    .is("deleted_at", null)
+    .order("name", { ascending: true })
+    .limit(500);
+
+  if (filters.vertical) query = query.eq("service_vertical", filters.vertical);
+
+  const { data, error } = await query;
+  if (error) throw new Error(`No se pudieron leer las ofertas: ${error.message}`);
+
+  return (data ?? []).map((offer) => ({
+    id: offer.id,
+    vertical: offer.service_vertical,
+    code: offer.code,
+    name: offer.name,
+    description: offer.description ?? null,
+    category: offer.category ?? null,
+    referencePrice:
+      offer.reference_price === null ? null : Number(offer.reference_price),
+    currency: offer.currency || "EUR",
+    attributes: readCatalogAttributes(offer.attributes),
+    isActive: offer.is_active,
+  }));
+}
+
+export async function createOffer(scope: NetworkScope, input: OfferInput): Promise<string> {
+  // Los atributos del catalogo son la definicion del producto, no los datos
+  // del cliente: tienen su propio vocabulario y no se filtran con las claves
+  // del vertical. Lo que si se controla es la forma del dato.
+  const catalog = validateCatalogAttributes(input.attributes);
+
+  const { data, error } = await scope.supabase
+    .from("vertical_offers")
+    .insert({
+      owner_id: scope.networkOwnerId,
+      service_vertical: input.vertical,
+      code: input.code.trim(),
+      name: input.name.trim(),
+      description: input.description ?? null,
+      category: input.category ?? null,
+      reference_price: input.referencePrice ?? null,
+      currency: input.currency ?? "EUR",
+      attributes: catalog.data,
+      is_active: input.isActive ?? true,
+    })
+    .select("id")
+    .single();
+
+  if (error || !data) {
+    throw new Error(`No se pudo guardar la oferta: ${error?.message ?? "error desconocido"}`);
+  }
+  return data.id;
+}
+
+export async function updateOffer(
+  scope: NetworkScope,
+  offerId: string,
+  input: OfferInput,
+): Promise<boolean> {
+  const catalog = validateCatalogAttributes(input.attributes);
+
+  // Si no vienen atributos, no se borran los que ya tenia la oferta.
+  const attributesPatch =
+    input.attributes === undefined ? {} : { attributes: catalog.data };
+
+  const { data, error } = await scope.supabase
+    .from("vertical_offers")
+    .update({
+      service_vertical: input.vertical,
+      code: input.code.trim(),
+      name: input.name.trim(),
+      description: input.description ?? null,
+      category: input.category ?? null,
+      reference_price: input.referencePrice ?? null,
+      currency: input.currency ?? "EUR",
+      ...attributesPatch,
+      is_active: input.isActive ?? true,
+    })
+    .eq("id", offerId)
+    .eq("owner_id", scope.networkOwnerId)
+    .is("deleted_at", null)
+    .select("id")
+    .maybeSingle();
+
+  if (error) throw new Error(`No se pudo actualizar la oferta: ${error.message}`);
+  return Boolean(data);
+}
+
+export async function deleteOffer(scope: NetworkScope, offerId: string): Promise<boolean> {
+  const { data, error } = await scope.supabase
+    .from("vertical_offers")
+    .update({
+      deleted_at: new Date().toISOString(),
+      deleted_by: scope.userId,
+      deletion_reason: "borrado desde la aplicacion",
+    })
+    .eq("id", offerId)
+    .eq("owner_id", scope.networkOwnerId)
+    .is("deleted_at", null)
+    .select("id")
+    .maybeSingle();
+
+  if (error) throw new Error(`No se pudo borrar la oferta: ${error.message}`);
+  return Boolean(data);
+}
+
+/**
+ * Ofertas de un vertical, para el selector del formulario de lead.
+ *
+ * Solo las activas: una oferta retirada no debe ofrecerse en un alta nueva.
+ */
+export async function listActiveOffers(
+  scope: NetworkScope,
+  vertical: string,
+): Promise<OfferView[]> {
+  const offers = await listOffers(scope, { vertical });
+  return offers.filter((offer) => offer.isActive);
 }
