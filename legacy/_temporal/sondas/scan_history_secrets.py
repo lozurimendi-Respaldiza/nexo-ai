@@ -22,6 +22,14 @@ PATTERNS = [
     ("jwt", re.compile(r"eyJ[A-Za-z0-9_\-\.]{40,}")),
 ]
 
+# Marcadores introducidos deliberadamente al purgar el historial: no son
+# credenciales, asi que el barrido no debe senalarlos.
+PLACEHOLDERS = {
+    "sb_secret_PURGADA_EN_EL_HISTORIAL",
+    "sb_publishable_PURGADA_EN_EL_HISTORIAL",
+    "JWT_PURGADA_EN_EL_HISTORIAL",
+}
+
 
 def git(*args):
     return subprocess.run(
@@ -51,6 +59,8 @@ def main():
             content = git("cat-file", "blob", blob).stdout
             for label, pattern in PATTERNS:
                 for match in pattern.findall(content):
+                    if match in PLACEHOLDERS:
+                        continue
                     hits.setdefault((path, label), set()).add((commit[:8], len(match)))
 
     if not hits:
