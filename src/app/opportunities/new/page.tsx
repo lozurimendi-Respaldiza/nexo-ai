@@ -9,6 +9,7 @@ import {
 } from "@/lib/network/verticals";
 import { createOpportunityAction } from "../actions";
 import { LocalDateTimeField } from "@/components/local-date-time";
+import { SectorFields } from "@/components/sector-fields";
 
 export const dynamic = "force-dynamic";
 
@@ -307,6 +308,8 @@ export default async function NewOpportunityPage({
                   className={inputClass}
                 />
               </Field>
+
+              <SectorFields vertical={vertical} className={inputClass} />
 
               <div
                 className="flex flex-wrap justify-end gap-3 border-t pt-5"

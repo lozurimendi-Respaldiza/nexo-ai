@@ -9,18 +9,22 @@ import io
 import os
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-MIGRATIONS = [
-    "20261203090000_reset_proyecto_b.sql",
-    "20261203100000_core_schema.sql",
-    "20261203110000_privacy_functions.sql",
-    "20261203120000_rls_policies.sql",
-    "20261203130000_seed_owner_and_stages.sql",
-    "20261203140000_fix_metric_suppression_constraint.sql",
-    "20261203150000_app_entities.sql",
-    "20261203160000_bootstrap_network.sql",
-    "20261203170000_partner_invitations.sql",
-    "20261203180000_objections_and_templates.sql",
-]
+MIGRATIONS_DIR = os.path.join(ROOT, "supabase", "migrations")
+
+
+def migrations():
+    """Migraciones vigentes, en orden cronologico.
+
+    La lista se lee del directorio y no se escribe a mano: anadir una migracion
+    nueva no puede olvidarse de actualizar este fichero.
+    """
+    names = [
+        name
+        for name in os.listdir(MIGRATIONS_DIR)
+        if name.endswith(".sql")
+    ]
+    return sorted(names)
+
 
 HEADER = """-- ===========================================================================
 -- NEXUS NETWORK CRM · Aplicacion del esquema canonico (proyecto B)
@@ -51,9 +55,10 @@ HEADER = """-- =================================================================
 
 
 def main():
+    names = migrations()
     parts = [HEADER]
-    for name in MIGRATIONS:
-        path = os.path.join(ROOT, "supabase", "migrations", name)
+    for name in names:
+        path = os.path.join(MIGRATIONS_DIR, name)
         with io.open(path, encoding="utf-8") as handle:
             body = handle.read()
         parts.append(
@@ -68,7 +73,7 @@ def main():
 
     size = os.path.getsize(target)
     print("supabase/apply-all.sql generado (%d bytes, %d migraciones)."
-          % (size, len(MIGRATIONS)))
+          % (size, len(names)))
 
 
 if __name__ == "__main__":

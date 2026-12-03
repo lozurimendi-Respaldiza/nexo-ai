@@ -36,6 +36,13 @@ import {
   type SectorData,
   type SectorDataRaw,
 } from "@/lib/domain/sectors";
+import {
+  buildNetworkVerticalRows,
+  buildPortfolioVerticalBreakdown,
+  type NetworkVerticalCell,
+  type NetworkVerticalCellRow,
+  type PortfolioVerticalBreakdown,
+} from "@/lib/domain/vertical-metrics";
 
 // ---------------------------------------------------------------------------
 // Modelos de vista
@@ -1318,6 +1325,14 @@ export type NetworkMetricView = {
   id: string;
   groupPartnerId: string;
   groupName: string | null;
+  /**
+   * "total" es la celda del grupo completo; "vertical" es la celda de un solo
+   * vertical. Las dos conviven en el mismo grupo: el total es la foto y las
+   * verticales el detalle.
+   */
+  scope: "total" | "vertical";
+  /** Vertical de la celda; null en las celdas de total. */
+  vertical: string | null;
   periodStart: string;
   periodEnd: string;
   source: string;
@@ -1338,11 +1353,13 @@ export async function listNetworkMetrics(
   const { data, error } = await scope.supabase
     .from("network_metrics")
     .select(
-      "id,group_partner_id,period_start,period_end,source,cohort_size,aggregate_leads,aggregate_conversions,aggregate_volume",
+      "id,group_partner_id,period_start,period_end,source,scope,service_vertical,cohort_size,aggregate_leads,aggregate_conversions,aggregate_volume",
     )
     .eq("owner_id", scope.networkOwnerId)
     .order("period_end", { ascending: false })
-    .limit(200);
+    .order("scope", { ascending: true })
+    .order("service_vertical", { ascending: true })
+    .limit(400);
 
   if (error) throw new Error(`No se pudieron leer las metricas: ${error.message}`);
 
@@ -1353,6 +1370,8 @@ export async function listNetworkMetrics(
     id: row.id,
     groupPartnerId: row.group_partner_id,
     groupName: nameById.get(row.group_partner_id) ?? null,
+    scope: row.scope === "vertical" ? "vertical" : "total",
+    vertical: row.service_vertical,
     periodStart: row.period_start,
     periodEnd: row.period_end,
     source: row.source,
@@ -1361,6 +1380,94 @@ export async function listNetworkMetrics(
     aggregateConversions: row.aggregate_conversions,
     aggregateVolume: row.aggregate_volume === null ? null : Number(row.aggregate_volume),
   }));
+}
+
+/**
+ * Recalcula las celdas de metricas del grupo del que llama el usuario.
+ *
+ * El calculo ocurre en el servidor, que es quien aplica el umbral k = 5
+ * dentro de cada vertical y quien decide si el total puede convivir con un
+ * desglose incompleto. Aqui no se calcula nada: se pide y se devuelve lo que
+ * el servidor ha permitido publicar.
+ *
+ * Solo el titular de la red puede recalcular: un socio recibe "not_authorized"
+ * y su red no se toca.
+ */
+export async function refreshNetworkMetrics(
+  scope: NetworkScope,
+  options: { periodStart?: string; periodEnd?: string } = {},
+): Promise<{ status: string; publishedCells?: number; suppressedCells?: number }> {
+  const { data, error } = await scope.supabase.rpc("refresh_network_metrics", {
+    p_group_partner_id: scope.partnerId,
+    p_period_start: options.periodStart ?? null,
+    p_period_end: options.periodEnd ?? null,
+    p_source: "manual",
+  });
+
+  if (error) {
+    // Un socio que llega aqui no es un error: sencillamente no puede
+    // recalcular las metricas de la red.
+    if (error.message.includes("not_authorized")) return { status: "not_authorized" };
+    throw new Error(`No se pudieron recalcular las metricas: ${error.message}`);
+  }
+
+  const result = (data ?? {}) as {
+    status?: string;
+    published_cells?: number;
+    suppressed_cells?: number;
+  };
+
+  return {
+    status: result.status ?? "unknown",
+    publishedCells: result.published_cells ?? 0,
+    suppressedCells: result.suppressed_cells ?? 0,
+  };
+}
+
+/**
+ * Desglose de las metricas de red por vertical, ya resueltas por el servidor.
+ *
+ * Las celdas suprimidas llegan sin numeros: la funcion las marca y les pone el
+ * motivo, para que la pantalla diga POR QUE no hay dato.
+ */
+export async function getNetworkVerticalBreakdown(
+  scope: NetworkScope,
+  options: { groupPartnerId?: string; periodStart?: string; periodEnd?: string } = {},
+): Promise<{
+  rows: NetworkVerticalCellRow[];
+  total: NetworkMetricView | null;
+  groupName: string | null;
+}> {
+  const metrics = await listNetworkMetrics(scope);
+
+  const groupPartnerId = options.groupPartnerId ?? scope.partnerId;
+  const periodStart = options.periodStart;
+  const periodEnd = options.periodEnd;
+
+  const ofGroup = metrics.filter((metric) => metric.groupPartnerId === groupPartnerId);
+  const ofPeriod = ofGroup.filter((metric) =>
+    periodStart && periodEnd
+      ? metric.periodStart === periodStart && metric.periodEnd === periodEnd
+      : true,
+  );
+
+  const total = ofPeriod.find((metric) => metric.scope === "total") ?? null;
+
+  const cells: NetworkVerticalCell[] = ofPeriod
+    .filter((metric) => metric.scope === "vertical" && metric.vertical)
+    .map((metric) => ({
+      vertical: metric.vertical as string,
+      cohortSize: metric.cohortSize,
+      opportunities: metric.aggregateLeads,
+      conversions: metric.aggregateConversions,
+      volume: metric.aggregateVolume,
+    }));
+
+  return {
+    rows: buildNetworkVerticalRows(cells),
+    total,
+    groupName: total?.groupName ?? null,
+  };
 }
 
 /** Registro de supresiones: que se ocultó y por que. */
@@ -1671,6 +1778,8 @@ export async function deleteActivityTemplate(
 export type PortfolioSummary = {
   metrics: PortfolioMetrics;
   stageDistribution: StageDistributionRow[];
+  /** Desglose de la cartera propia por vertical (sin umbral: son datos suyos). */
+  verticalBreakdown: PortfolioVerticalBreakdown;
   tasks: { open: number; overdue: number };
   activity: ActivitySummary;
   contacts: number;
@@ -1692,7 +1801,7 @@ export async function getPortfolioSummary(
     await Promise.all([
       scope.supabase
         .from("leads")
-        .select("id,title,estimated_value,qualification_score,stage_id")
+        .select("id,title,estimated_value,qualification_score,stage_id,service_vertical")
         .eq("partner_id", scope.partnerId)
         .is("deleted_at", null)
         .limit(1000),
@@ -1759,6 +1868,7 @@ export async function getPortfolioSummary(
     const stage = stageById.get(lead.stage_id);
     return {
       id: lead.id,
+      vertical: lead.service_vertical,
       estimatedValue:
         lead.estimated_value === null ? null : Number(lead.estimated_value),
       qualificationScore:
@@ -1773,6 +1883,10 @@ export async function getPortfolioSummary(
   return {
     metrics: computePortfolioMetrics(leads),
     stageDistribution: buildStageDistribution(leads, stages),
+    // El desglose por vertical de la cartera propia NO lleva umbral: son las
+    // oportunidades del propio usuario y el servidor ya garantiza que nadie
+    // mas las ve.
+    verticalBreakdown: buildPortfolioVerticalBreakdown(leads),
     tasks: summarizeTasks(
       (tasksResult.data ?? []).map((task) => ({
         status: task.status,

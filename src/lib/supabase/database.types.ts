@@ -326,6 +326,7 @@ export type Database = {
         {
           id: string; owner_id: string; group_partner_id: string;
           period_start: string; period_end: string; source: string;
+          scope: string; service_vertical: string | null;
           cohort_size: number | null; aggregate_leads: number | null;
           aggregate_conversions: number | null; aggregate_volume: number | null;
           notes: string | null; created_at: string; updated_at: string;
@@ -333,13 +334,15 @@ export type Database = {
         {
           id?: string; owner_id: string; group_partner_id: string;
           period_start: string; period_end: string; source: string;
+          scope?: string; service_vertical?: string | null;
           cohort_size?: number | null; aggregate_leads?: number | null;
           aggregate_conversions?: number | null; aggregate_volume?: number | null;
           notes?: string | null; created_at?: string; updated_at?: string;
         },
         {
           group_partner_id?: string; period_start?: string; period_end?: string;
-          source?: string; cohort_size?: number | null; aggregate_leads?: number | null;
+          source?: string; scope?: string; service_vertical?: string | null;
+          cohort_size?: number | null; aggregate_leads?: number | null;
           aggregate_conversions?: number | null; aggregate_volume?: number | null;
           notes?: string | null; updated_at?: string;
         },
@@ -507,6 +510,15 @@ export type Database = {
       reset_own_portfolio: {
         Args: Record<string, never>;
         Returns: string;
+      };
+      refresh_network_metrics: {
+        Args: {
+          p_group_partner_id: string;
+          p_period_start?: string | null;
+          p_period_end?: string | null;
+          p_source?: string;
+        };
+        Returns: Json;
       };
       ensure_network_bootstrap: {
         Args: { p_display_name: string };

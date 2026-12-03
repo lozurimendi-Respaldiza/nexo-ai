@@ -28,7 +28,7 @@ Abrir http://localhost:3000.
 ```bash
 npm run typecheck   # tsc --noEmit
 npm run lint        # eslint .  (0 errores, 0 avisos)
-npm run test        # vitest run  (88 pruebas, incluidas las críticas en vivo)
+npm run test        # vitest run  (106 pruebas, incluidas las críticas en vivo)
 npm run build       # next build (25 rutas)
 python scripts/check_migrations.py          # verificación estática del SQL
 python scripts/selftest_check_migrations.py  # autocomprobación del verificador
@@ -36,6 +36,7 @@ node scripts/verify_privacy_b.mjs           # privacidad en el servidor (28 regl
 node scripts/verify_data_layer_b.mjs        # capa de datos en el servidor (27 reglas)
 node scripts/verify_fase1_b.mjs             # cierre de la Fase 1 en el servidor (22 reglas)
 node scripts/verify_fase2_b.mjs             # verticales y catálogo en el servidor (22 reglas)
+node scripts/verify_fase3_b.mjs             # métricas por vertical en el servidor (26 reglas)
 ```
 
 Las verificaciones de Node deben quedar en verde antes de dar por cerrada una
@@ -43,12 +44,12 @@ entrega. El verificador de migraciones **no** sustituye a ejecutar el SQL
 contra PostgreSQL: solo detecta fallos estructurales.
 
 Las verificaciones en vivo (`verify_privacy_b.mjs`, `verify_data_layer_b.mjs`,
-`verify_fase1_b.mjs` y `verify_fase2_b.mjs`) comparten el mismo proyecto, así que
-**no pueden ejecutarse en paralelo**: por eso `vitest.config.mts` fija
-`fileParallelism: false`. Cada una usa sus propias cuentas y sus propios nodos de
-socio, de modo que una no borra el escenario de otra. Todas son idempotentes:
-montan su propio escenario y lo limpian, y se pueden repetir en cualquier
-momento.
+`verify_fase1_b.mjs`, `verify_fase2_b.mjs` y `verify_fase3_b.mjs`) comparten el
+mismo proyecto, así que **no pueden ejecutarse en paralelo**: por eso
+`vitest.config.mts` fija `fileParallelism: false`. Cada una usa sus propias
+cuentas y sus propios nodos de socio, de modo que una no borra el escenario de
+otra. Todas son idempotentes: montan su propio escenario y lo limpian, y se
+pueden repetir en cualquier momento.
 
 ## Variables de entorno
 
@@ -243,13 +244,72 @@ servidor real: catálogo creado por el titular, rechazo de duplicados, lectura d
 socio sin escritura, aislamiento de `sector_data` por cartera, FK compuesta que
 rechaza el cruce de vertical, rechazo de `sector_data` no-objeto).
 
+## Fase 3: métricas por vertical con k = 5 dentro de cada vertical
+
+El desglose por vertical es el que más rápido rompe la privacidad: si una
+columna tiene tres socios, publicar su total es publicarles la cartera. La Fase
+3 da el desglose con umbral propio.
+
+### La celda de red ahora tiene vertical
+
+`public.network_metrics` gana dos columnas: `scope` (`total` o `vertical`) y
+`service_vertical`. La clave de celda pasa a ser
+`(owner_id, group_partner_id, scope, service_vertical, period_start, period_end,
+source)`, con `unique nulls not distinct` (PostgreSQL 15+) porque la celda de
+total tiene el vertical a nulo. Las filas existentes se conservan y pasan a
+ser celdas de total.
+
+Las celdas las calcula `public.refresh_network_metrics(...)`, un RPC
+`security definer` con `search_path = ''` que solo puede llamar el titular de
+la red: recorre el subárbol del grupo, cuenta por vertical y aplica el umbral
+**antes** de escribir. Un socio que lo invoque recibe `not_authorized` y no
+escribe nada.
+
+### La regla: k = 5 por celda, y la supresión complementaria
+
+- La cohorte de una celda son los socios **de ese vertical**, no los del grupo.
+  Una celda con menos de 5 socios se suprime entera.
+- Un recuento entre 1 y 4 tampoco se publica, aunque la cohorte sea grande.
+- El total del grupo **no puede convivir con un único hueco** en el desglose:
+  si el total está publicado y queda exactamente una celda vertical suprimida,
+  el total se suprime también. Con dos o más celdas ocultas, el total solo
+  permite conocer su suma y sí se publica.
+
+La segunda regla la impone un trigger (`network_metrics_complementary_suppression`),
+no el frontend: es la que cierra el ataque por diferencia. Cada supresión queda
+registrada en `suppression_records` con el motivo `complementary_suppression`.
+
+### Formularios: los atributos sectoriales, con aviso
+
+Los formularios de oportunidad (alta y edición) y de contacto (alta y edición)
+piden los atributos del vertical. Los campos los decide el dominio, no la
+página: añadir un atributo a un vertical es tocar un único sitio.
+
+La obligatoriedad **avisa, no bloquea**: se puede guardar sin rellenar los
+atributos obligatorios y se muestra un aviso con lo que falta. El HTML no
+lleva el atributo `required` justamente para no impedir el alta. Una edición
+parcial no borra los atributos que no se han enviado.
+
+### Qué ve cada quien
+
+- **Panel**: el desglose de la cartera propia por vertical, **sin umbral**
+  (son tus oportunidades y el servidor ya garantiza que nadie más las ve).
+- **Socios → métricas de red**: el desglose por celda (grupo × vertical) con la
+  marca de supresión, y el motivo cuando una celda no se publica.
+
+Verificación en vivo: `node scripts/verify_fase3_b.mjs` (26 reglas contra el
+servidor real: dimensión vertical presente, recálculo del titular y rechazo del
+socio, celda de 5 socios publicada y celda de 2 suprimida, total suprimido con
+un hueco y publicado con dos, rechazo por la BD de una cohorte de 4 y de un
+recuento de 3, RLS de lectura de celdas y coincidencia con el dominio).
+
 ## Estado real
 
 Ver `docs/` y `docs/DECISION-modelo-de-red.md` para el detalle de hallazgos,
 decisiones y riesgos.
 
 El esquema del modelo de red **está aplicado y verificado en el servidor**:
-11 migraciones versionadas en `supabase/migrations/`, aplicadas en el proyecto B
+12 migraciones versionadas en `supabase/migrations/`, aplicadas en el proyecto B
 y comprobadas contra PostgreSQL. El historial del proyecto
 (`supabase_migrations.schema_migrations`) se mantiene sincronizado con los
 ficheros del repositorio mediante `node scripts/sync_migration_history.mjs`.
@@ -260,9 +320,10 @@ objeciones, plantillas, socios y onboarding leen y escriben a través del
 repositorio, y `NEXT_PUBLIC_*` apunta al proyecto B.
 
 Pendiente conocido: la gestión de roles de administrador y el empaquetado de
-la aplicación (Fase 5) siguen fuera de alcance. En la Fase 2 quedan por
-hacer la captura de atributos en los formularios y la segmentación por
-vertical en las métricas.
+la aplicación (Fase 5) siguen fuera de alcance. La captura de atributos
+sectoriales en los formularios y la segmentación por vertical en las métricas ya
+están hechas en la Fase 3. Queda fuera de alcance la supresión jerárquica
+completa entre grupos y el selector de oferta en el alta.
 
 ### Rotación de la clave de servidor
 

@@ -1,5 +1,7 @@
+"use client";
 
 import Link from "next/link";
+import { useState } from "react";
 import type { ContactView } from "@/lib/network/repository";
 import {
   CONTACT_STATUSES,
@@ -7,6 +9,7 @@ import {
   SERVICE_VERTICALS,
   VERTICAL_LABELS,
 } from "@/lib/network/verticals";
+import { SectorFields } from "@/components/sector-fields";
 
 type ContactFormProps = {
   action: (formData: FormData) => void | Promise<void>;
@@ -36,6 +39,10 @@ export function ContactForm({
   contact,
   submitLabel,
 }: ContactFormProps) {
+  // El vertical decide que atributos sectoriales se piden. Se guarda en estado
+  // para que el formulario se ajuste al momento, sin recargar la pagina.
+  const [vertical, setVertical] = useState(contact?.vertical ?? "other");
+
   return (
     <form action={action} className="space-y-5">
       <div className="grid gap-5 sm:grid-cols-2">
@@ -113,7 +120,8 @@ export function ContactForm({
           <select
             className={inputClass}
             name="vertical"
-            defaultValue={contact?.vertical ?? "other"}
+            value={vertical}
+            onChange={(event) => setVertical(event.target.value)}
           >
             {SERVICE_VERTICALS.map((vertical) => (
               <option key={vertical} value={vertical}>
@@ -123,6 +131,13 @@ export function ContactForm({
           </select>
         </label>
       </div>
+
+      <SectorFields
+        key={vertical}
+        vertical={vertical}
+        values={contact?.sectorData}
+        className={inputClass}
+      />
 
       <fieldset className="space-y-5">
         <legend className="text-sm font-semibold">Datos personales</legend>

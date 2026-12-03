@@ -139,7 +139,7 @@
 
   <header class="hero">
     <p class="kicker">Nexus Network CRM · Índice de entregables</p>
-    <h1>Seis entregables, una historia</h1>
+    <h1>Siete entregables, una historia</h1>
     <p class="lede">
       Cada fichero es el cierre visual de una fase: qué se construyó, qué se
       comprobó contra el servidor real y qué quedó fuera. Se leen en orden,
@@ -158,6 +158,8 @@
       <a class="step" href="FASE-4-cierre-nucleo-crm.html"><span class="dot"></span>4 · Cierre del núcleo</a>
       <span class="step-sep">→</span>
       <a class="step" href="FASE-5-verticales.html"><span class="dot"></span>5 · Verticales</a>
+      <span class="step-sep">→</span>
+      <a class="step" href="FASE-6-metricas-verticales.html"><span class="dot"></span>6 · Métricas por vertical</a>
     </div>
   </header>
 
@@ -167,7 +169,7 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16v16H4z"/><path d="M4 9h16M9 20V9"/></svg>
       </div>
       <div>
-        <h2>Los seis entregables</h2>
+        <h2>Los siete entregables</h2>
         <p class="muted">Cada uno abre con su conclusión y termina con lo que queda pendiente.</p>
       </div>
     </div>
@@ -177,7 +179,7 @@
       <div>
         <h3>No arrancamos de cero</h3>
         <div class="file">FASE-0-diagnostico.html</div>
-        <p class="desc">El punto de partida real: qué había en el entorno, qué se verificó, qué fallos aparecieron y la arquitectura propuesta. Include las preguntas abiertas que había que decidir antes de construir.</p>
+        <p class="desc">El punto de partida real: qué había en el entorno, qué se verificó, qué fallos aparecieron y la arquitectura propuesta. Incluye las preguntas abiertas que había que decidir antes de construir.</p>
         <ul class="toc">
           <li>Qué hay realmente</li><li>Hallazgos</li><li>Arquitectura propuesta</li>
           <li>Modelo de datos</li><li>Mecanismo de privacidad</li><li>Cobertura del MVP</li><li>Plan de fases</li>
@@ -255,6 +257,21 @@
       </div>
       <a class="open" href="FASE-5-verticales.html">Abrir →</a>
     </div>
+
+    <div class="doc">
+      <div class="num">6<small>Métricas</small></div>
+      <div>
+        <h3>El desglose por vertical, sin romper el anonimato</h3>
+        <div class="file">FASE-6-metricas-verticales.html</div>
+        <p class="desc">El umbral k = 5 aplicado <em>dentro</em> de cada vertical, la supresión complementaria que cierra el ataque por diferencia y la captura de atributos sectoriales en los formularios, con aviso de lo que falta y sin bloquear el alta.</p>
+        <ul class="toc">
+          <li>El corte vertical reidentifica</li><li>k = 5 por celda</li>
+          <li>El ataque por diferencia</li><li>Dónde vive cada decisión</li>
+          <li>Verificación en vivo</li><li>Formularios</li><li>Lo que queda fuera</li>
+        </ul>
+      </div>
+      <a class="open" href="FASE-6-metricas-verticales.html">Abrir →</a>
+    </div>
   </section>
 
   <section>
@@ -264,7 +281,7 @@
       </div>
       <div>
         <h2>El hilo que los atraviesa</h2>
-        <p class="muted">Los seis entregables no cuentan seis historias: cuentan una, por partes.</p>
+        <p class="muted">Los siete entregables no cuentan siete historias: cuentan una, por partes.</p>
       </div>
     </div>
 
@@ -276,14 +293,15 @@
           <li><b>La impone el servidor</b> — políticas RLS de PostgreSQL, con <span class="mono">private.owned_partner_ids(auth.uid())</span>. El frontend no filtra nada.</li>
           <li><b>El titular tampoco</b> — ni el dueño de la red ve las carteras de sus socios: solo estructura y agregados con k = 5.</li>
           <li><b>También en las verticales</b> — los atributos sectoriales son de cartera y respetan el aislamiento; el catálogo es de red y no contiene datos personales.</li>
+          <li><b>Y en los agregados</b> — el desglose por vertical lleva su propio umbral, y el servidor impide que el total del grupo delate la celda que se ha escondido.</li>
         </ul>
       </div>
 
       <div class="card">
         <h3>Todo se comprobó contra el servidor real</h3>
         <ul>
-          <li><b>99 reglas en verde</b> — 28 de privacidad, 27 de capa de datos, 22 de Fase 1 y 22 de Fase 2, ejecutadas contra el proyecto B.</li>
-          <li><b>88 pruebas automáticas</b> — incluidas las de dominio, y el typecheck y el lint en cero.</li>
+          <li><b>125 reglas en verde</b> — 28 de privacidad, 27 de capa de datos, 22 de Fase 1, 22 de Fase 2 y 26 de Fase 3, ejecutadas contra el proyecto B.</li>
+          <li><b>106 pruebas automáticas</b> — incluidas las de dominio, y el typecheck y el lint en cero.</li>
           <li><b>Sin regresiones</b> — cada nueva fase vuelve a pasar las verificaciones anteriores, que no son compatibles entre sí y se ejecutan en serie.</li>
           <li><b>Los defectos se documentan</b> — cada fallo encontrado aparece en su entregable, con su causa y su arreglo. No hay ninguno escondido.</li>
         </ul>
@@ -291,16 +309,17 @@
     </div>
 
     <div class="note" style="margin-top:18px">
-      <b>Cómo leerlos:</b> si quieres el contexto de por qué existe el producto, empieza por el 0 y sigue en orden. Si solo quieres saber qué se está construyendo y qué falta, el 4 y el 5 te dan el estado actual y el siguiente bloque de trabajo.
+      <b>Cómo leerlos:</b> si quieres el contexto de por qué existe el producto, empieza por el 0 y sigue en orden. Si solo quieres saber qué se está construyendo y qué falta, el 5 y el 6 te dan el estado actual y el siguiente bloque de trabajo.
     </div>
   </section>
 
   <footer>
     <p>
       NEXUS NETWORK CRM · Índice de entregables.
-      Los seis ficheros están en la raíz del repositorio y se abren con doble clic.
+      Los siete ficheros están en la raíz del repositorio y se abren con doble clic.
     </p>
   </footer>
 </div>
 </body>
 </html>
+

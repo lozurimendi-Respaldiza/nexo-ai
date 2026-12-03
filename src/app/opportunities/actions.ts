@@ -11,6 +11,7 @@ import {
   updateLead,
 } from "@/lib/network/repository";
 import { SERVICE_VERTICALS } from "@/lib/network/verticals";
+import { sectorDataFromForm } from "@/lib/network/sector-form";
 
 function readText(formData: FormData, key: string, max = 180) {
   const value = String(formData.get(key) ?? "").trim();
@@ -89,6 +90,13 @@ export async function createOpportunityAction(formData: FormData) {
     );
   }
 
+  // Atributos sectoriales: se validan contra el vocabulario del vertical. Lo
+  // que falte NO bloquea el alta: se guarda y se avisa despues.
+  const { data: sectorData, missing: missingSector } = sectorDataFromForm(
+    formData,
+    vertical,
+  );
+
   let leadId: string;
   try {
     leadId = await createLead(scope, {
@@ -104,6 +112,7 @@ export async function createOpportunityAction(formData: FormData) {
       nextActionAt: nextAction,
       nextActionDescription,
       notes,
+      sectorData,
     });
   } catch {
     redirect(
@@ -113,7 +122,12 @@ export async function createOpportunityAction(formData: FormData) {
 
   revalidatePath("/opportunities");
   revalidatePath("/dashboard");
-  redirect(`/opportunities/${leadId}`);
+
+  // Se avisa de lo que falta, pero la oportunidad ya esta guardada.
+  const aviso = missingSector.length
+    ? `&aviso=${encodeURIComponent(missingSector.join(","))}`
+    : "";
+  redirect(`/opportunities/${leadId}?guardada=1${aviso}`);
 }
 
 export async function updateOpportunityAction(formData: FormData) {
@@ -155,6 +169,13 @@ export async function updateOpportunityAction(formData: FormData) {
     redirect(`/opportunities/${id}?error=stage`);
   }
 
+  // Los atributos sectoriales se validan contra el vertical. Al editar, lo que
+  // falte no se borra: se avisa, como en el alta.
+  const { data: sectorData, missing: missingSector } = sectorDataFromForm(
+    formData,
+    vertical,
+  );
+
   try {
     // El historico de etapas lo escribe la base de datos: aqui no se
     // insertan actividades a mano. El repositorio guarda tambien el vertical,
@@ -172,6 +193,7 @@ export async function updateOpportunityAction(formData: FormData) {
       nextActionAt: nextAction,
       nextActionDescription,
       notes,
+      sectorData,
     });
   } catch {
     redirect(`/opportunities/${id}?error=save`);
@@ -180,7 +202,11 @@ export async function updateOpportunityAction(formData: FormData) {
   revalidatePath("/opportunities");
   revalidatePath(`/opportunities/${id}`);
   revalidatePath("/dashboard");
-  redirect("/opportunities?saved=1");
+
+  const aviso = missingSector.length
+    ? `&aviso=${encodeURIComponent(missingSector.join(","))}`
+    : "";
+  redirect(`/opportunities?saved=1${aviso}`);
 }
 
 export async function deleteOpportunityAction(formData: FormData) {

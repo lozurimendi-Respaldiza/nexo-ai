@@ -2,12 +2,14 @@ import { LocalDate } from "@/components/local-date-time";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getNetworkContext, toScope } from "@/lib/network/context";
+import { verticalLabel } from "@/lib/network/verticals";
 import {
   listNetworkMetrics,
   listPartnerInvitations,
   listPartners,
   listSuppressions,
   listTeams,
+  refreshNetworkMetrics,
 } from "@/lib/network/repository";
 import { InvitePartnerForm } from "@/app/settings/members/invite-member-form";
 import {
@@ -39,12 +41,27 @@ export default async function MembersSettingsPage({
   const params = await searchParams;
   const scope = toScope(context);
 
+  // Las celdas de metricas las calcula el servidor: aqui solo se le pide que
+  // las recalcule. El umbral k = 5 por vertical y la supresion complementaria
+  // se aplican alli, no en el navegador.
+  await refreshNetworkMetrics(scope);
+
   const [partners, teams, metrics, suppressions] = await Promise.all([
     listPartners(scope),
     listTeams(scope),
     listNetworkMetrics(scope),
     listSuppressions(scope),
   ]);
+
+  // Orden de lectura: primero el total del grupo, despues sus verticales.
+  const sortedMetrics = [...metrics].sort((a, b) => {
+    if (a.groupPartnerId !== b.groupPartnerId) {
+      return a.groupPartnerId.localeCompare(b.groupPartnerId);
+    }
+    if (a.periodEnd !== b.periodEnd) return b.periodEnd.localeCompare(a.periodEnd);
+    if (a.scope !== b.scope) return a.scope === "total" ? -1 : 1;
+    return (a.vertical ?? "").localeCompare(b.vertical ?? "");
+  });
 
   // Correos de las cuentas ya registradas: los nodos de socio no guardan el
   // correo, vive en la lista blanca de cuentas de la base de datos.
@@ -326,7 +343,10 @@ export default async function MembersSettingsPage({
           <p className="nexo-muted mt-1 text-sm">
             Solo se publica lo que el umbral k = 5 permite. Un grupo con menos
             de cinco socios no se publica en absoluto, y un recuento entre 1 y 4
-            se oculta: un número así apunta a una persona concreta.
+            se oculta: un número así apunta a una persona concreta. El umbral
+            se aplica <strong>dentro de cada vertical</strong>: una celda de
+            un vertical con menos de cinco socios se suprime entera, aunque el
+            grupo entero sea grande.
           </p>
 
           <div
@@ -337,6 +357,7 @@ export default async function MembersSettingsPage({
               <thead>
                 <tr style={{ backgroundColor: "var(--surface-secondary)" }}>
                   <th className="px-4 py-3 font-medium">Grupo</th>
+                  <th className="px-4 py-3 font-medium">Vertical</th>
                   <th className="px-4 py-3 font-medium">Periodo</th>
                   <th className="px-4 py-3 font-medium">Cohorte</th>
                   <th className="px-4 py-3 font-medium">Leads</th>
@@ -345,34 +366,51 @@ export default async function MembersSettingsPage({
                 </tr>
               </thead>
               <tbody>
-                {metrics.map((metric) => (
-                  <tr
-                    key={metric.id}
-                    style={{ borderColor: "var(--line)" }}
-                  >
-                    <td className="px-4 py-3">
-                      {metric.groupName ?? metric.groupPartnerId}
-                    </td>
-                    <td className="px-4 py-3 text-xs">
-                      {metric.periodStart} → {metric.periodEnd}
-                    </td>
-                    <td className="px-4 py-3 tabular-nums">
-                      {metric.cohortSize ?? "—"}
-                    </td>
-                    <td className="px-4 py-3 tabular-nums">
-                      {metric.aggregateLeads ?? "—"}
-                    </td>
-                    <td className="px-4 py-3 tabular-nums">
-                      {metric.aggregateConversions ?? "—"}
-                    </td>
-                    <td className="px-4 py-3 tabular-nums">
-                      {metric.aggregateVolume ?? "—"}
-                    </td>
-                  </tr>
-                ))}
-                {!metrics.length && (
+                {sortedMetrics.map((metric) => {
+                  const suppressed = metric.cohortSize === null;
+                  return (
+                    <tr
+                      key={metric.id}
+                      style={{
+                        borderColor: "var(--line)",
+                        backgroundColor:
+                          metric.scope === "total" ? "var(--accent-soft)" : undefined,
+                      }}
+                    >
+                      <td className="px-4 py-3">
+                        {metric.groupName ?? metric.groupPartnerId}
+                      </td>
+                      <td className="px-4 py-3">
+                        {metric.scope === "total"
+                          ? "Total del grupo"
+                          : verticalLabel(metric.vertical ?? "other")}
+                      </td>
+                      <td className="px-4 py-3 text-xs">
+                        {metric.periodStart} → {metric.periodEnd}
+                      </td>
+                      <td className="px-4 py-3 tabular-nums">
+                        {metric.cohortSize ?? "—"}
+                      </td>
+                      <td className="px-4 py-3 tabular-nums">
+                        {metric.aggregateLeads ?? "—"}
+                      </td>
+                      <td className="px-4 py-3 tabular-nums">
+                        {metric.aggregateConversions ?? "—"}
+                      </td>
+                      <td className="px-4 py-3 tabular-nums">
+                        {metric.aggregateVolume ?? "—"}
+                        {suppressed && (
+                          <span className="nexo-muted ml-2 text-xs">
+                            suprimido (k = 5)
+                          </span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+                {!sortedMetrics.length && (
                   <tr>
-                    <td className="nexo-muted px-4 py-5 text-sm" colSpan={6}>
+                    <td className="nexo-muted px-4 py-5 text-sm" colSpan={7}>
                       Todavía no hay métricas agregadas registradas.
                     </td>
                   </tr>
@@ -380,6 +418,13 @@ export default async function MembersSettingsPage({
               </tbody>
             </table>
           </div>
+
+          <p className="nexo-muted mt-3 text-xs">
+            Cuando una celda vertical no llega al umbral, el total del grupo
+            tampoco se publica: con un único hueco en el desglose, restar
+            dejaría al descubierto su valor. Es la supresión complementaria, y
+            se aplica en el servidor.
+          </p>
 
           {suppressions.length > 0 && (
             <p className="nexo-muted mt-3 text-xs">

@@ -15,6 +15,11 @@ import {
 import { deleteOpportunityAction, updateOpportunityAction } from "../actions";
 import { ConfirmDeleteButton } from "../confirm-delete-button";
 import { LocalDateTime, LocalDateTimeField } from "@/components/local-date-time";
+import { SectorFields } from "@/components/sector-fields";
+import {
+  missingRequiredSectorFields,
+  sectorFieldLabels,
+} from "@/lib/network/sector-form";
 
 export const dynamic = "force-dynamic";
 
@@ -32,7 +37,13 @@ export default async function OpportunityDetailPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ error?: string; saved?: string; vertical?: string }>;
+  searchParams: Promise<{
+    error?: string;
+    saved?: string;
+    vertical?: string;
+    guardada?: string;
+    aviso?: string;
+  }>;
 }) {
   const { id } = await params;
   const query = await searchParams;
@@ -60,6 +71,15 @@ export default async function OpportunityDetailPage({
   const verticalStages = allStages
     .filter((stage) => stage.vertical === vertical)
     .sort((a, b) => a.position - b.position);
+
+  // Atributos obligatorios que siguen sin rellenar: se avisa, no se bloquea.
+  const missingSector = missingRequiredSectorFields(vertical, lead.sectorData);
+  const avisoLabels = query.aviso
+    ? sectorFieldLabels(
+        vertical,
+        query.aviso.split(",").filter((key) => key.length > 0),
+      )
+    : [];
 
   const currentStage = allStages.find((stage) => stage.id === lead.stageId);
 
@@ -166,6 +186,36 @@ export default async function OpportunityDetailPage({
             }}
           >
             Cambios guardados correctamente.
+          </p>
+        )}
+
+        {query.guardada && (
+          <p
+            role="status"
+            className="mt-5 rounded-lg border p-3 text-sm"
+            style={{
+              borderColor: "var(--success)",
+              backgroundColor: "var(--success-soft)",
+              color: "var(--success)",
+            }}
+          >
+            Oportunidad guardada correctamente.
+          </p>
+        )}
+
+        {avisoLabels.length > 0 && (
+          <p
+            role="status"
+            className="mt-5 rounded-lg border p-3 text-sm"
+            style={{
+              borderColor: "var(--accent)",
+              backgroundColor: "var(--accent-soft)",
+              color: "var(--ink)",
+            }}
+          >
+            La oportunidad está guardada, pero le faltan atributos obligatorios
+            de {verticalLabel(vertical)}: {avisoLabels.join(", ")}. Puedes
+            completarlos más abajo cuando quieras.
           </p>
         )}
 
@@ -376,6 +426,13 @@ export default async function OpportunityDetailPage({
                   className={input}
                 />
               </Field>
+
+              <SectorFields
+                vertical={vertical}
+                values={lead.sectorData}
+                missing={missingSector}
+                className={input}
+              />
 
               <div
                 className="flex flex-wrap justify-end gap-3 border-t pt-5"

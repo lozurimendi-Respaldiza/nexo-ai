@@ -34,9 +34,14 @@ export default async function DashboardPage() {
 
   const summary = await getPortfolioSummary(scope);
   const { metrics, stageDistribution, tasks, activity, contacts } = summary;
+  const verticalBreakdown = summary.verticalBreakdown;
 
   const maxStageCount = stageDistribution.reduce(
     (max, row) => Math.max(max, row.count),
+    0,
+  );
+  const maxVerticalCount = verticalBreakdown.rows.reduce(
+    (max, row) => Math.max(max, row.opportunities),
     0,
   );
   const activityTypes = Object.entries(activity.byType).sort(
@@ -261,6 +266,62 @@ export default async function DashboardPage() {
               </p>
             </article>
           </div>
+        </section>
+
+        <section className="mt-8">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h2 className="text-lg font-semibold">Tu cartera por vertical</h2>
+            <p className="nexo-muted text-sm">
+              {verticalBreakdown.verticals.length} verticales
+            </p>
+          </div>
+
+          <p className="nexo-muted mt-1 text-sm">
+            Aquí no hay umbral de privacidad: estas son tus propias
+            oportunidades y el servidor ya garantiza que nadie más las ve. El
+            umbral se aplica a las cifras de la red, no a tu cartera.
+          </p>
+
+          {verticalBreakdown.rows.length ? (
+            <div className="mt-5 space-y-4">
+              {verticalBreakdown.rows.map((row) => (
+                <div key={row.vertical}>
+                  <div className="flex flex-wrap items-baseline justify-between gap-2 text-sm">
+                    <span className="font-medium">{row.label}</span>
+                    <span className="nexo-muted tabular-nums">
+                      {row.opportunities} oportunidades · {euros(row.pipelineValue)}
+                    </span>
+                  </div>
+                  <div
+                    className="mt-2 h-2 w-full overflow-hidden rounded-full"
+                    style={{ backgroundColor: "var(--surface-secondary)" }}
+                  >
+                    <div
+                      className="h-full rounded-full"
+                      style={{
+                        width: `${
+                          maxVerticalCount > 0
+                            ? (row.opportunities / maxVerticalCount) * 100
+                            : 0
+                        }%`,
+                        backgroundColor: "var(--accent)",
+                      }}
+                    />
+                  </div>
+                  <p className="nexo-muted mt-1 text-xs">
+                    {row.openOpportunities} abiertas · {row.wonOpportunities}{" "}
+                    ganadas · {row.lostOpportunities} perdidas · previsión{" "}
+                    {euros(row.weightedForecast)} · conversión{" "}
+                    {percent(row.conversionRate)}
+                  </p>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="nexo-muted mt-4 text-sm">
+              Todavía no hay oportunidades en tu cartera.
+            </p>
+          )}
         </section>
 
         <section className="mt-8 grid gap-4 lg:grid-cols-2">

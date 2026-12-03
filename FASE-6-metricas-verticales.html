@@ -1,0 +1,652 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>NEXUS NETWORK CRM · Fase 3 · Métricas por vertical</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display&family=Outfit:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+<style>
+  :root{
+    --bg:#f7f5f0;
+    --card:#ffffff;
+    --line:#e9e3d6;
+    --line-soft:#f1ece1;
+    --primary:#2f6f5e;
+    --primary-soft:rgba(47,111,94,.08);
+    --primary-mid:rgba(47,111,94,.20);
+    --ink:#14171e;
+    --body:#3a4256;
+    --muted:#7c7a72;
+    --warn:#b06367;
+    --warn-soft:rgba(176,99,103,.10);
+    --radius:16px;
+  }
+  *{box-sizing:border-box;}
+  html,body{margin:0;padding:0;}
+  body{
+    background:var(--bg);
+    color:var(--body);
+    font-family:'Outfit',system-ui,sans-serif;
+    font-size:16px;
+    line-height:1.6;
+    -webkit-font-smoothing:antialiased;
+  }
+  .wrap{max-width:1080px;margin:0 auto;padding:56px 24px 96px;}
+  h1,h2,h3{font-family:'DM Serif Display',Georgia,serif;font-weight:400;color:var(--ink);letter-spacing:-.005em;}
+  h1{font-size:clamp(30px,4.6vw,46px);line-height:1.12;margin:0 0 14px;}
+  h2{font-size:clamp(22px,2.8vw,29px);line-height:1.2;margin:0 0 6px;}
+  h3{font-size:18px;margin:0 0 4px;}
+  p{margin:0 0 12px;}
+  .lede{font-size:18px;max-width:64ch;margin-bottom:10px;}
+  .muted{color:var(--muted);font-size:14px;}
+  code,.mono{font-family:'JetBrains Mono',monospace;}
+  .kicker{
+    font-family:'JetBrains Mono',monospace;font-size:12px;letter-spacing:.14em;
+    text-transform:uppercase;color:var(--primary);margin-bottom:14px;
+  }
+  .hero{border-bottom:1px solid var(--line);padding-bottom:40px;margin-bottom:52px;}
+  .verdict{
+    display:inline-flex;align-items:center;gap:10px;
+    background:var(--primary-soft);color:var(--primary);
+    border:1px solid var(--primary-mid);
+    border-radius:999px;padding:7px 16px;font-size:14px;font-weight:500;margin-bottom:22px;
+  }
+  .verdict svg{width:16px;height:16px;}
+  section{margin-bottom:60px;}
+  .sec-head{display:flex;align-items:flex-start;gap:14px;margin-bottom:24px;}
+  .sec-head .ic{
+    flex:0 0 auto;width:34px;height:34px;border-radius:9px;
+    background:var(--primary-soft);color:var(--primary);
+    display:flex;align-items:center;justify-content:center;margin-top:2px;
+  }
+  .sec-head .ic svg{width:18px;height:18px;}
+  .card{
+    background:var(--card);border:1px solid var(--line);border-radius:var(--radius);
+    padding:26px;box-shadow:0 2px 8px rgba(0,0,0,.04);
+  }
+  .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:26px;}
+  @media(max-width:760px){.stats{grid-template-columns:repeat(2,1fr);}}
+  .stat{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px 16px;}
+  .stat .n{font-family:'DM Serif Display',serif;font-size:32px;color:var(--primary);line-height:1;}
+  .stat .l{font-size:13px;color:var(--muted);margin-top:6px;}
+
+  .layout{display:grid;grid-template-columns:1.25fr 1fr;gap:18px;align-items:start;}
+  .layout-even{display:grid;grid-template-columns:1fr 1fr;gap:18px;align-items:start;}
+  @media(max-width:900px){.layout,.layout-even{grid-template-columns:1fr;}}
+
+  .rules{list-style:none;margin:0;padding:0;}
+  .rules li{
+    display:flex;gap:12px;padding:11px 0;border-bottom:1px dashed var(--line);
+    font-size:14.5px;
+  }
+  .rules li:last-child{border-bottom:0;}
+  .rules svg{width:17px;height:17px;flex:0 0 auto;color:var(--primary);margin-top:3px;}
+  .rules .warn-ic{color:var(--warn);}
+
+  table{width:100%;border-collapse:collapse;font-size:14.5px;}
+  th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line-soft);vertical-align:top;}
+  th{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);font-weight:600;}
+  tbody tr:last-child td{border-bottom:0;}
+  td.mono{font-size:13.5px;}
+  .cell-yes{color:var(--primary);font-weight:600;}
+  .cell-no{color:var(--muted);}
+  .cell-yes svg,.cell-no svg{width:16px;height:16px;vertical-align:-3px;margin-right:6px;}
+  tr.total-row td{background:var(--primary-soft);}
+
+  .bench{display:grid;grid-template-columns:200px 1fr 96px;gap:12px;align-items:center;padding:7px 0;}
+  .bench-track{height:16px;background:var(--line-soft);border-radius:6px;overflow:hidden;}
+  .bench-fill{height:100%;background:var(--primary);border-radius:6px;}
+  .bench-fill.alt{background:var(--primary-mid);}
+  .bench-fill.hollow{background:var(--line);}
+  .bench-val{font-family:'JetBrains Mono',monospace;font-size:13px;color:var(--ink);text-align:right;}
+  .bench-label{font-size:14.5px;color:var(--ink);}
+  .bench-label small{display:block;color:var(--muted);font-size:12.5px;}
+
+  .timeline{list-style:none;padding:0;margin:0;position:relative;}
+  .timeline::before{content:"";position:absolute;left:8px;top:6px;bottom:6px;width:2px;background:var(--primary);opacity:.35;}
+  .timeline li{position:relative;padding:0 0 26px 32px;}
+  .timeline li::before{
+    content:"";position:absolute;left:2px;top:4px;width:14px;height:14px;border-radius:50%;
+    background:var(--bg);border:2px solid var(--primary);
+  }
+  .timeline li.done::before{background:var(--primary);}
+  .timeline .when{font-family:'JetBrains Mono',monospace;font-size:12px;color:var(--muted);}
+  .timeline strong{color:var(--ink);font-weight:600;}
+
+  .callout{
+    background:var(--warn-soft);border:1px solid rgba(176,99,103,.28);
+    border-radius:14px;padding:20px 22px;
+  }
+  .callout h3{color:var(--warn);font-size:16px;}
+  .callout ol{margin:10px 0 0;padding-left:20px;font-size:14.5px;}
+  .callout li{margin-bottom:6px;}
+  .callout code{font-size:13px;background:#fff;padding:2px 6px;border-radius:5px;border:1px solid var(--line);}
+  .note{
+    background:var(--primary-soft);border:1px solid var(--primary-mid);
+    border-radius:14px;padding:18px 20px;font-size:14.5px;
+  }
+  .note h3{color:var(--primary);font-size:15.5px;}
+
+  .kv{display:grid;grid-template-columns:160px 1fr;row-gap:10px;column-gap:16px;margin:0;}
+  .kv dt{color:var(--muted);border-bottom:1px dashed var(--line);padding-bottom:8px;}
+  .kv dd{margin:0;border-bottom:1px dashed var(--line);padding-bottom:8px;}
+
+  figure{margin:0;}
+  figcaption{font-size:13px;color:var(--muted);margin-top:12px;}
+  .diagram{width:100%;height:auto;display:block;}
+
+  .pill{
+    display:inline-block;font-family:'JetBrains Mono',monospace;font-size:12px;
+    border-radius:999px;padding:3px 10px;border:1px solid var(--primary-mid);
+    background:var(--primary-soft);color:var(--primary);margin:0 6px 6px 0;
+  }
+  .pill.warn{border-color:rgba(176,99,103,.3);background:var(--warn-soft);color:var(--warn);}
+
+  .mock{border:1px solid var(--line);border-radius:14px;background:var(--card);padding:20px 22px;}
+  .mock .row{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-bottom:12px;}
+  .mock .fld{border:1px solid var(--line);border-radius:9px;padding:9px 12px;font-size:13.5px;background:#fbfaf7;}
+  .mock .fld b{display:block;font-size:11.5px;letter-spacing:.07em;text-transform:uppercase;color:var(--muted);font-weight:600;margin-bottom:3px;}
+  .mock .fld .val{color:var(--ink);}
+  .mock .fld .val.empty{color:var(--warn);}
+  .mock .fld .tag{float:right;font-size:11px;font-family:'JetBrains Mono',monospace;color:var(--warn);}
+
+  footer{border-top:1px solid var(--line);padding-top:22px;color:var(--muted);font-size:13.5px;}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header class="hero">
+    <p class="kicker">Nexus Network CRM · Fase 3</p>
+    <div class="verdict">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+      26/26 reglas verificadas contra el servidor real · 106 pruebas automáticas
+    </div>
+    <h1>El desglose por vertical, sin romper el anonimato</h1>
+    <p class="lede">
+      Publicar las métricas de la red por vertical es el desglose que todo el
+      mundo pide y el que más rápido rompe la privacidad: si una columna tiene
+      tres socios, publicar su total es publicarles la cartera. Esta fase
+      resuelve las dos cosas a la vez: <strong>k = 5 se aplica dentro de cada
+      vertical</strong>, y el servidor se encarga de que el desglose y su total
+      no puedan filtrar lo que el desglose esconde.
+    </p>
+    <p class="muted">
+      Lo que no ha cambiado: la privacidad sigue siendo una regla del servidor.
+      Ni el navegador ni la aplicación decide qué se publica; el motor calcula
+      las celdas, aplica el umbral y decide qué se puede enseñar.
+    </p>
+  </header>
+
+  <section>
+    <div class="stats">
+      <div class="stat"><div class="n">12</div><div class="l">migraciones en el proyecto B</div></div>
+      <div class="stat"><div class="n">26</div><div class="l">reglas de Fase 3 en verde</div></div>
+      <div class="stat"><div class="n">k = 5</div><div class="l">dentro de cada vertical</div></div>
+      <div class="stat"><div class="n">0</div><div class="l">decisiones de privacidad en el frontend</div></div>
+    </div>
+  </section>
+
+  <section>
+    <div class="sec-head">
+      <div class="ic">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M7 15l4-5 3 3 5-7"/></svg>
+      </div>
+      <div>
+        <h2>El corte vertical reintroduce la reidentificación</h2>
+        <p class="muted">El agregado global protegía bien. Lo que faltaba era el derecho a mirar por vertical, y ese derecho solo es seguro con umbral propio.</p>
+      </div>
+    </div>
+
+    <figure>
+      <svg class="diagram" viewBox="0 0 1000 350" role="img" aria-label="Diagrama: un grupo de 20 socios donde tres solo trabajan en seguridad; publicar la cifra de seguridad identifica a esos tres">
+        <defs>
+          <marker id="ar2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M0 0 L10 5 L0 10 z" fill="#b06367" opacity="0.65"/>
+          </marker>
+        </defs>
+
+        <rect x="10" y="20" width="520" height="310" rx="14" fill="#ffffff" stroke="#e9e3d6"/>
+        <text x="34" y="50" font-family="JetBrains Mono, monospace" font-size="12" fill="#7c7a72" letter-spacing="1.4">GRUPO X</text>
+        <text x="34" y="76" font-family="DM Serif Display, serif" font-size="21" fill="#14171e">20 socios</text>
+
+        <!-- 20 socios: 17 en el cuerpo, 3 solo en seguridad -->
+        <g>
+          <circle cx="70" cy="118" r="10" fill="#2f6f5e"/>
+          <circle cx="130" cy="118" r="10" fill="#2f6f5e"/>
+          <circle cx="190" cy="118" r="10" fill="#2f6f5e"/>
+          <circle cx="250" cy="118" r="10" fill="#2f6f5e"/>
+          <circle cx="310" cy="118" r="10" fill="#2f6f5e"/>
+          <circle cx="70" cy="166" r="10" fill="#2f6f5e"/>
+          <circle cx="130" cy="166" r="10" fill="#2f6f5e"/>
+          <circle cx="190" cy="166" r="10" fill="#2f6f5e"/>
+          <circle cx="250" cy="166" r="10" fill="#2f6f5e"/>
+          <circle cx="310" cy="166" r="10" fill="#2f6f5e"/>
+          <circle cx="70" cy="214" r="10" fill="#2f6f5e"/>
+          <circle cx="130" cy="214" r="10" fill="#2f6f5e"/>
+          <circle cx="190" cy="214" r="10" fill="#2f6f5e"/>
+          <circle cx="250" cy="214" r="10" fill="#2f6f5e"/>
+          <circle cx="310" cy="214" r="10" fill="#2f6f5e"/>
+          <circle cx="70" cy="262" r="10" fill="#2f6f5e"/>
+          <circle cx="130" cy="262" r="10" fill="#2f6f5e"/>
+          <circle cx="430" cy="118" r="10" fill="#b06367"/>
+          <circle cx="430" cy="166" r="10" fill="#b06367"/>
+          <circle cx="430" cy="214" r="10" fill="#b06367"/>
+        </g>
+
+        <text x="370" y="118" font-family="JetBrains Mono, monospace" font-size="11" fill="#b06367">3</text>
+        <text x="370" y="166" font-family="JetBrains Mono, monospace" font-size="11" fill="#b06367">socios</text>
+        <text x="370" y="184" font-family="JetBrains Mono, monospace" font-size="11" fill="#b06367">solo</text>
+        <text x="370" y="202" font-family="JetBrains Mono, monospace" font-size="11" fill="#b06367">seguridad</text>
+
+        <g>
+          <rect x="34" y="286" width="12" height="12" rx="3" fill="#2f6f5e"/>
+          <text x="54" y="297" font-family="Outfit, sans-serif" font-size="13" fill="#3a4256">Con actividad en varios verticales</text>
+          <rect x="320" y="286" width="12" height="12" rx="3" fill="#b06367"/>
+          <text x="340" y="297" font-family="Outfit, sans-serif" font-size="13" fill="#3a4256">Solo en seguridad</text>
+        </g>
+
+        <path d="M536 175 L 620 175" stroke="#b06367" stroke-width="2" fill="none" marker-end="url(#ar2)" opacity="0.75"/>
+
+        <rect x="630" y="95" width="350" height="160" rx="14" fill="#fdf6f5" stroke="rgba(176,99,103,.35)"/>
+        <text x="654" y="126" font-family="JetBrains Mono, monospace" font-size="12" fill="#b06367" letter-spacing="1.4">MÉTRICA PUBLICADA</text>
+        <text x="654" y="162" font-family="DM Serif Display, serif" font-size="27" fill="#14171e">3 oportunidades</text>
+        <text x="654" y="188" font-family="DM Serif Display, serif" font-size="19" fill="#3a4256">de seguridad</text>
+        <text x="654" y="222" font-family="Outfit, sans-serif" font-size="14" fill="#b06367">Tres personas, tres cuentas:</text>
+        <text x="654" y="242" font-family="Outfit, sans-serif" font-size="14" fill="#b06367">la cifra las identifica.</text>
+      </svg>
+      <figcaption>
+        El agregado global sí protegía: 12 oportunidades en un grupo de 20 no
+        señalaba a nadie. En cuanto se parte por vertical, la cifra más pequeña
+        deja de ser un dato y pasa a ser una lista de nombres.
+      </figcaption>
+    </figure>
+  </section>
+
+  <section>
+    <div class="sec-head">
+      <div class="ic">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="10" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+      </div>
+      <div>
+        <h2>La regla: el umbral va dentro de cada vertical</h2>
+        <p class="muted">Cada celda es un grupo por un vertical. Si la cohorte de esa celda no llega a cinco socios, la celda no se publica entera.</p>
+      </div>
+    </div>
+
+    <div class="layout">
+      <div class="card">
+        <table>
+          <thead>
+            <tr>
+              <th>Celda</th>
+              <th>Cohorte</th>
+              <th>Oportunidades</th>
+              <th>Se publica</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Grupo A · Energía</td>
+              <td class="mono">5</td>
+              <td class="mono">5</td>
+              <td class="cell-yes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>Sí</td>
+            </tr>
+            <tr>
+              <td>Grupo A · Seguridad</td>
+              <td class="mono">2</td>
+              <td class="mono">2</td>
+              <td class="cell-no"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg>Suprimida</td>
+            </tr>
+            <tr class="total-row">
+              <td>Grupo A · Total</td>
+              <td class="mono">7</td>
+              <td class="mono">7</td>
+              <td class="cell-no"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg>Suprimido</td>
+            </tr>
+            <tr>
+              <td>Grupo B · Energía</td>
+              <td class="mono">3</td>
+              <td class="mono">3</td>
+              <td class="cell-no"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg>Suprimida</td>
+            </tr>
+            <tr>
+              <td>Grupo B · Seguros</td>
+              <td class="mono">2</td>
+              <td class="mono">2</td>
+              <td class="cell-no"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg>Suprimida</td>
+            </tr>
+            <tr class="total-row">
+              <td>Grupo B · Total</td>
+              <td class="mono">5</td>
+              <td class="mono">5</td>
+              <td class="cell-yes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>Sí</td>
+            </tr>
+          </tbody>
+        </table>
+        <p class="muted" style="margin-top:14px">
+          Filas de la verificación en vivo contra el proyecto B. El total del
+          grupo A no se publica por un motivo que no es el umbral: es la
+          supresión complementaria, y es lo que sigue.
+        </p>
+      </div>
+
+      <div class="card">
+        <h3>Dos umbrales, dos sitios</h3>
+        <ul class="rules" style="margin-top:10px">
+          <li>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+            <span>La cohorte de la celda: los socios <strong>de ese vertical</strong>, no los del grupo. Un grupo de 20 con 3 en seguridad no publica seguridad.</span>
+          </li>
+          <li>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+            <span>El recuento de 1 a 4 tampoco se publica. Aunque la cohorte sea de 20, un recuento de 3 apunta a tres personas.</span>
+          </li>
+          <li>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+            <span>La cartera propia <strong>no</strong> lleva umbral: son tus oportunidades y el servidor ya garantiza que nadie más las ve.</span>
+          </li>
+          <li class="warn-ic">
+            <svg class="warn-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/></svg>
+            <span>Y nada de esto se decide en el navegador: la base de datos rechaza la celda que no cumple.</span>
+          </li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="sec-head">
+      <div class="ic">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16v16H4z"/><path d="M4 10h16M10 20V10"/></svg>
+      </div>
+      <div>
+        <h2>La trampa: restar también filtra</h2>
+        <p class="muted">Cada celda por separado cumple el umbral y, aun así, el conjunto enseña el valor de la celda oculta. Es el ataque por diferencia.</p>
+      </div>
+    </div>
+
+    <figure>
+      <svg class="diagram" viewBox="0 0 1000 400" role="img" aria-label="Diagrama: con una sola celda oculta el total permite deducirla, por lo que el total no se publica; con dos celdas ocultas el total solo revela su suma y sí se publica">
+        <rect x="10" y="20" width="480" height="360" rx="14" fill="#fdf6f5" stroke="rgba(176,99,103,.3)"/>
+        <text x="34" y="50" font-family="JetBrains Mono, monospace" font-size="12" fill="#b06367" letter-spacing="1.4">UN SOLO HUECO</text>
+        <text x="34" y="76" font-family="DM Serif Display, serif" font-size="21" fill="#14171e">El total no puede convivir</text>
+
+        <g font-family="JetBrains Mono, monospace" font-size="13" fill="#3a4256">
+          <rect x="34" y="100" width="150" height="44" rx="9" fill="#ffffff" stroke="#e9e3d6"/>
+          <text x="48" y="127">Total · 47</text>
+          <text x="196" y="127" font-size="18" fill="#7c7a72">−</text>
+          <rect x="216" y="100" width="150" height="44" rx="9" fill="#ffffff" stroke="#e9e3d6"/>
+          <text x="230" y="127">Energía · 30</text>
+          <text x="378" y="127" font-size="18" fill="#7c7a72">−</text>
+          <rect x="398" y="100" width="76" height="44" rx="9" fill="#ffffff" stroke="#e9e3d6"/>
+          <text x="412" y="127">14</text>
+          <text x="34" y="176" font-family="Outfit, sans-serif" font-size="13.5" fill="#7c7a72">= 3, que es exactamente la celda de seguridad que se quería ocultar</text>
+        </g>
+
+        <rect x="34" y="196" width="442" height="52" rx="10" fill="#ffffff" stroke="rgba(176,99,103,.35)"/>
+        <text x="52" y="218" font-family="Outfit, sans-serif" font-size="13.5" fill="#b06367">El total tampoco se publica.</text>
+        <text x="52" y="238" font-family="Outfit, sans-serif" font-size="13" fill="#7c7a72">Sin total no hay nada que restar: la celda queda indeterminada.</text>
+
+        <text x="34" y="286" font-family="Outfit, sans-serif" font-size="13.5" fill="#3a4256">El titular pierde la cifra grande del grupo, pero la celda pequeña</text>
+        <text x="34" y="306" font-family="Outfit, sans-serif" font-size="13.5" fill="#3a4256">sigue sin poder deducirse. Es el precio de no filtrar.</text>
+
+        <rect x="510" y="20" width="480" height="360" rx="14" fill="#ffffff" stroke="var(--line)"/>
+        <text x="534" y="50" font-family="JetBrains Mono, monospace" font-size="12" fill="#2f6f5e" letter-spacing="1.4">DOS HUECOS</text>
+        <text x="534" y="76" font-family="DM Serif Display, serif" font-size="21" fill="#14171e">El total sí puede publicarse</text>
+
+        <g font-family="JetBrains Mono, monospace" font-size="13" fill="#3a4256">
+          <rect x="534" y="100" width="150" height="44" rx="9" fill="#ffffff" stroke="#e9e3d6"/>
+          <text x="548" y="127">Total · 47</text>
+          <text x="696" y="127" font-size="18" fill="#7c7a72">−</text>
+          <rect x="716" y="100" width="150" height="44" rx="9" fill="#ffffff" stroke="#e9e3d6"/>
+          <text x="730" y="127">Energía · 30</text>
+        </g>
+
+        <text x="534" y="176" font-family="Outfit, sans-serif" font-size="13.5" fill="#7c7a72">= 17 entre dos celdas ocultas (seguros 14 y seguridad 3)</text>
+
+        <rect x="534" y="196" width="442" height="52" rx="10" fill="rgba(47,111,94,.06)" stroke="rgba(47,111,94,.3)"/>
+        <text x="552" y="218" font-family="Outfit, sans-serif" font-size="13.5" fill="#2f6f5e">El total se publica: solo se conoce la suma.</text>
+        <text x="552" y="238" font-family="Outfit, sans-serif" font-size="13" fill="#7c7a72">Ni 14 ni 3 se pueden deducir por separado.</text>
+
+        <text x="534" y="286" font-family="Outfit, sans-serif" font-size="13.5" fill="#3a4256">El titular conserva la cifra grande del grupo y dos verticales</text>
+        <text x="534" y="306" font-family="Outfit, sans-serif" font-size="13.5" fill="#3a4256">seguros, sin que ninguna celda pequeña quede al descubierto.</text>
+      </svg>
+      <figcaption>
+        La supresión complementaria la impone un trigger de la base de datos:
+        si el total está publicado y queda exactamente una celda vertical
+        oculta, el total se oculta también. Con dos o más huecos, no hace falta.
+      </figcaption>
+    </figure>
+
+    <div class="note" style="margin-top:22px">
+      <h3>Por qué no esconder celdas y ya</h3>
+      <p style="margin:6px 0 0">
+        Se podría aplicar la regla más dura (si una celda se oculta, se oculta
+        el total siempre) y perder la cifra del grupo en casi todos los casos.
+        La regla de paridad —«un hueco esconde el total, dos huecos no»— es la
+        mínima que cierra el ataque por diferencia, y es la que está
+        implementada y verificada.
+      </p>
+    </div>
+  </section>
+
+  <section>
+    <div class="sec-head">
+      <div class="ic">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 2 7l10 5 10-5-10-5Z"/><path d="M2 17l10 5 10-5M2 12l10 5 10-5"/></svg>
+      </div>
+      <div>
+        <h2>Dónde vive cada decisión</h2>
+        <p class="muted">El dominio dice cómo se forma un dato; el servidor dice qué se puede publicar. Ninguna de las dos cosas se decide en el navegador.</p>
+      </div>
+    </div>
+
+    <figure>
+      <svg class="diagram" viewBox="0 0 1000 330" role="img" aria-label="Diagrama en tres capas: el navegador recoge los atributos, el dominio de TypeScript valida contra el vocabulario del vertical y el servidor PostgreSQL aplica el umbral y la supresión complementaria">
+        <defs>
+          <marker id="ar3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M0 0 L10 5 L0 10 z" fill="#2f6f5e" opacity="0.6"/>
+          </marker>
+        </defs>
+
+        <rect x="10" y="16" width="980" height="86" rx="14" fill="#ffffff" stroke="#e9e3d6"/>
+        <text x="34" y="46" font-family="JetBrains Mono, monospace" font-size="12" fill="#7c7a72" letter-spacing="1.4">CAPA 1 · NAVEGADOR</text>
+        <text x="34" y="74" font-family="DM Serif Display, serif" font-size="19" fill="#14171e">El formulario recoge los atributos del vertical</text>
+        <text x="600" y="70" font-family="JetBrains Mono, monospace" font-size="13" fill="#3a4256">sector_potencia_kw · sector_compania_seguros</text>
+
+        <path d="M500 106 L 500 130" stroke="#2f6f5e" stroke-width="2" marker-end="url(#ar3)" opacity="0.6"/>
+
+        <rect x="10" y="134" width="980" height="86" rx="14" fill="#ffffff" stroke="#e9e3d6"/>
+        <text x="34" y="164" font-family="JetBrains Mono, monospace" font-size="12" fill="#7c7a72" letter-spacing="1.4">CAPA 2 · DOMINIO (TYPESCRIPT)</text>
+        <text x="34" y="192" font-family="DM Serif Display, serif" font-size="19" fill="#14171e">El vocabulario manda: una clave que no existe, no se guarda</text>
+        <text x="600" y="188" font-family="JetBrains Mono, monospace" font-size="13" fill="#3a4256">validateSectorData · coerceSectorValue</text>
+
+        <path d="M500 224 L 500 248" stroke="#2f6f5e" stroke-width="2" marker-end="url(#ar3)" opacity="0.6"/>
+
+        <rect x="10" y="252" width="980" height="70" rx="14" fill="rgba(47,111,94,.06)" stroke="rgba(47,111,94,.3)"/>
+        <text x="34" y="280" font-family="JetBrains Mono, monospace" font-size="12" fill="#2f6f5e" letter-spacing="1.4">CAPA 3 · SERVIDOR (POSTGRESQL)</text>
+        <text x="34" y="306" font-family="DM Serif Display, serif" font-size="19" fill="#14171e">El umbral y la supresión se aplican aquí, y no se pueden saltar</text>
+        <text x="700" y="302" font-family="JetBrains Mono, monospace" font-size="13" fill="#3a4256">CHECK k=5 · trigger · RLS</text>
+      </svg>
+      <figcaption>
+        La celda de red no la escribe el titular a mano: la calcula
+        <span class="mono">refresh_network_metrics</span> sobre la actividad
+        real, con <span class="mono">search_path</span> vacío y permiso solo
+        para el titular de la red.
+      </figcaption>
+    </figure>
+  </section>
+
+  <section>
+    <div class="sec-head">
+      <div class="ic">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+      </div>
+      <div>
+        <h2>Verificación en vivo contra el proyecto B</h2>
+        <p class="muted">26 comprobaciones sobre el servidor real: usuarios reales, sesiones reales, trigger real. No hay mocks en este bloque.</p>
+      </div>
+    </div>
+
+    <div class="layout-even">
+      <div class="card">
+        <h3>Qué se comprueba</h3>
+        <ul class="rules" style="margin-top:10px">
+          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg><span>La dimensión vertical existe y la celda es única por grupo, ámbito, vertical, periodo y fuente.</span></li>
+          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg><span>El titular recalcula por RPC; el socio recibe <span class="mono">not_authorized</span> y no escribe nada.</span></li>
+          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg><span>La celda de 5 socios se publica; la de 2, se suprime entera.</span></li>
+          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg><span>Con un hueco, el total no se publica; con dos, sí.</span></li>
+          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg><span>La base de datos rechaza una celda con cohorte de 4 y un recuento de 3.</span></li>
+          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg><span>El socio lee las celdas de su subárbol y ninguna de otros grupos.</span></li>
+        </ul>
+        <p class="muted" style="margin-top:14px">
+          Comando: <span class="mono">node scripts/verify_fase3_b.mjs</span>. El
+          escenario se monta y se desmonta solo, con cuentas propias de esta
+          verificación.
+        </p>
+      </div>
+
+      <div class="card">
+        <h3>La red que se midió</h3>
+        <div style="margin-top:14px">
+          <div class="bench">
+            <span class="bench-label">Energía<small>5 socios · grupo A</small></span>
+            <div class="bench-track"><div class="bench-fill" style="width:100%"></div></div>
+            <span class="bench-val">5 · 5 ops</span>
+          </div>
+          <div class="bench">
+            <span class="bench-label">Seguridad<small>2 socios · grupo A</small></span>
+            <div class="bench-track"><div class="bench-fill hollow" style="width:40%"></div></div>
+            <span class="bench-val" style="color:var(--muted)">suprimida</span>
+          </div>
+          <div class="bench">
+            <span class="bench-label">Total grupo A<small>7 socios con actividad</small></span>
+            <div class="bench-track"><div class="bench-fill hollow" style="width:100%"></div></div>
+            <span class="bench-val" style="color:var(--muted)">suprimido</span>
+          </div>
+          <div class="bench">
+            <span class="bench-label">Energía<small>3 socios · grupo B</small></span>
+            <div class="bench-track"><div class="bench-fill hollow" style="width:60%"></div></div>
+            <span class="bench-val" style="color:var(--muted)">suprimida</span>
+          </div>
+          <div class="bench">
+            <span class="bench-label">Seguros<small>2 socios · grupo B</small></span>
+            <div class="bench-track"><div class="bench-fill hollow" style="width:40%"></div></div>
+            <span class="bench-val" style="color:var(--muted)">suprimida</span>
+          </div>
+          <div class="bench">
+            <span class="bench-label">Total grupo B<small>5 socios con actividad</small></span>
+            <div class="bench-track"><div class="bench-fill" style="width:100%"></div></div>
+            <span class="bench-val">5 · 5 ops</span>
+          </div>
+        </div>
+        <p class="muted" style="margin-top:14px">
+          La barra discontinua no es un cero: es una celda que no se puede
+          publicar. En pantalla se muestra un guion y el motivo, nunca un 0.
+        </p>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="sec-head">
+      <div class="ic">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M9 15h6"/></svg>
+      </div>
+      <div>
+        <h2>Los formularios: se guarda y se avisa</h2>
+        <p class="muted">El alta de una oportunidad pide los atributos de su vertical. Faltar uno no impide guardar: lo que hace es avisar.</p>
+      </div>
+    </div>
+
+    <div class="layout">
+      <div class="mock">
+        <div class="row">
+          <div class="fld"><b>Vertical</b><span class="val">Seguros</span></div>
+          <div class="fld"><b>Matrícula</b><span class="tag">falta</span><span class="val empty">Sin especificar</span></div>
+        </div>
+        <div class="row">
+          <div class="fld"><b>Capital asegurado</b><span class="val">25000 €</span></div>
+          <div class="fld"><b>Tipo de seguro</b><span class="tag">falta</span><span class="val empty">Sin especificar</span></div>
+        </div>
+        <div class="fld" style="border-color:rgba(176,99,103,.4);background:#fdf6f5">
+          <b style="color:var(--warn)">Aviso tras guardar</b>
+          <span class="val" style="font-size:13.5px">La oportunidad está guardada, pero le faltan atributos obligatorios de Seguros: Matrícula, Tipo de seguro. Puedes completarlos más adelante.</span>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>Las tres decisiones que looden</h3>
+        <ul class="rules" style="margin-top:10px">
+          <li>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+            <span><strong>Los campos los decide el dominio.</strong> Cada vertical tiene su vocabulario; la página no escribe la lista, la pide. Añadir un atributo es tocar un sitio.</span>
+          </li>
+          <li>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+            <span><strong>La obligatoriedad avisa, no bloquea.</strong> El campo obligatorio se marca, pero el HTML no lleva <span class="mono">required</span>: el navegador no puede impedir el alta.</span>
+          </li>
+          <li>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+            <span><strong>Editar no borra.</strong> Una edición parcial deja intactos los atributos que no se han enviado, y el aviso vuelve a listar lo que falta.</span>
+          </li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="sec-head">
+      <div class="ic">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>
+      </div>
+      <div>
+        <h2>Lo que esta fase deja y lo que no</h2>
+      </div>
+    </div>
+
+    <div class="layout-even">
+      <div class="card">
+        <h3>Resuelto</h3>
+        <ul class="rules" style="margin-top:10px">
+          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg><span>Desglose de la red por vertical con umbral propio.</span></li>
+          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg><span>Ataque por diferencia cerrado por supresión complementaria en el servidor.</span></li>
+          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg><span>Captura de atributos sectoriales en oportunidades y contactos, con aviso de lo que falta.</span></li>
+          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg><span>Desglose de la cartera propia por vertical en el panel, sin umbral porque son datos tuyos.</span></li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <h3>Fuera de alcance (y por qué)</h3>
+        <ul class="rules" style="margin-top:10px">
+          <li class="warn-ic">
+            <svg class="warn-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 9v4M12 17h.01"/><circle cx="12" cy="12" r="10"/></svg>
+            <span><strong>Supresión jerárquica completa.</strong> Si el titular publica el total de la red y el de un grupo, la diferencia también acota al resto. La supresión actual es por grupo, como la que ya tenía el modelo.</span>
+          </li>
+          <li class="warn-ic">
+            <svg class="warn-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 9v4M12 17h.01"/><circle cx="12" cy="12" r="10"/></svg>
+            <span><strong>Catálogo de ofertas en la interfaz.</strong> La columna existe y está validada, pero elegir oferta en el alta del formulario es una fase aparte.</span>
+          </li>
+          <li class="warn-ic">
+            <svg class="warn-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 9v4M12 17h.01"/><circle cx="12" cy="12" r="10"/></svg>
+            <span><strong>Previsión por vertical en la red.</strong> La previsión exige puntuación; la red solo publica agregados de recuento, importe y conversión.</span>
+          </li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <footer>
+    <p>
+      NEXUS NETWORK CRM · Fase 3 · Métricas por vertical con umbral k = 5 por
+      celda. Verificación en vivo: 26/26 comprobaciones. Suite completa: 106
+      pruebas en 10 ficheros.
+    </p>
+  </footer>
+
+</div>
+</body>
+</html>

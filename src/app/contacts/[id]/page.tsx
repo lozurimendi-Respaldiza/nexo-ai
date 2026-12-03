@@ -11,11 +11,14 @@ import { getNetworkContext, toScope } from "@/lib/network/context";
 import { getContact, listActivities, listActivityTemplates } from "@/lib/network/repository";
 import type { ActivityView } from "@/lib/network/repository";
 import { contactStatusLabel, verticalLabel } from "@/lib/network/verticals";
+import { sectorFieldLabels } from "@/lib/network/sector-form";
 
 type ContactDetailProps = {
   params: Promise<{ id: string }>;
   searchParams: Promise<{
     updated?: string;
+    created?: string;
+    aviso?: string;
     activityCreated?: string;
     activityError?: string;
     error?: string;
@@ -60,6 +63,14 @@ export default async function ContactDetailPage({
   }
 
   if (!contact) notFound();
+
+  // Atributos obligatorios que siguen sin rellenar: se avisa, no se bloquea.
+  const avisoLabels = query.aviso
+    ? sectorFieldLabels(
+        contact.vertical,
+        query.aviso.split(",").filter((key) => key.length > 0),
+      )
+    : [];
 
   let activities: ActivityView[] = [];
   let activitiesError = false;
@@ -133,6 +144,34 @@ export default async function ContactDetailPage({
             }}
           >
             Cambios guardados.
+          </p>
+        )}
+
+        {query.created && (
+          <p
+            className="mt-5 rounded-lg border px-4 py-3 text-sm"
+            style={{
+              color: "var(--success)",
+              backgroundColor: "var(--success-soft)",
+              borderColor: "var(--line)",
+            }}
+          >
+            Contacto guardado correctamente.
+          </p>
+        )}
+
+        {avisoLabels.length > 0 && (
+          <p
+            className="mt-5 rounded-lg border px-4 py-3 text-sm"
+            style={{
+              color: "var(--ink)",
+              backgroundColor: "var(--accent-soft)",
+              borderColor: "var(--line)",
+            }}
+          >
+            El contacto está guardado, pero le faltan atributos obligatorios de{" "}
+            {verticalLabel(contact.vertical)}: {avisoLabels.join(", ")}. Puedes
+            completarlos al editarlo.
           </p>
         )}
 

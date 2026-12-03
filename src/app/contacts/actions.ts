@@ -10,6 +10,7 @@ import {
   updateContact,
 } from "@/lib/network/repository";
 import { CONTACT_STATUSES, SERVICE_VERTICALS } from "@/lib/network/verticals";
+import { sectorDataFromForm } from "@/lib/network/sector-form";
 
 const ACTIVITY_TYPES = ["call", "email", "meeting", "task", "note", "other"] as const;
 
@@ -55,7 +56,15 @@ function readContactFields(formData: FormData) {
     consentAt = parsedConsent.toISOString();
   }
 
+  // Atributos sectoriales del contacto: se validan contra el vocabulario del
+  // vertical. Lo que falte NO bloquea el alta, se avisa despues.
+  const { data: sectorData, missing: missingSector } = sectorDataFromForm(
+    formData,
+    vertical,
+  );
+
   return {
+    missingSector,
     values: {
       fullName,
       email,
@@ -69,6 +78,7 @@ function readContactFields(formData: FormData) {
       consentAt,
       doNotContact,
       notes,
+      sectorData,
     },
   };
 }
@@ -80,15 +90,20 @@ export async function createContactAction(formData: FormData) {
   const context = await getNetworkContext();
   const scope = toScope(context);
 
+  let contactId: string;
   try {
-    await createContact(scope, parsed.values);
+    contactId = await createContact(scope, parsed.values);
   } catch {
     redirect("/contacts/new?error=save");
   }
 
   revalidatePath("/contacts");
   revalidatePath("/dashboard");
-  redirect("/contacts?created=1");
+
+  const aviso = parsed.missingSector.length
+    ? `&aviso=${encodeURIComponent(parsed.missingSector.join(","))}`
+    : "";
+  redirect(`/contacts/${contactId}?created=1${aviso}`);
 }
 
 export async function updateContactAction(contactId: string, formData: FormData) {
@@ -109,7 +124,11 @@ export async function updateContactAction(contactId: string, formData: FormData)
 
   revalidatePath("/contacts");
   revalidatePath(`/contacts/${contactId}`);
-  redirect(`/contacts/${contactId}?updated=1`);
+
+  const aviso = parsed.missingSector.length
+    ? `&aviso=${encodeURIComponent(parsed.missingSector.join(","))}`
+    : "";
+  redirect(`/contacts/${contactId}?updated=1${aviso}`);
 }
 
 export async function deleteContactAction(contactId: string) {
