@@ -380,6 +380,7 @@ export default async function NextBestActionPage() {
         <div className="mt-6">
           <AppNavigation
             role={context.role}
+            canManagePartners={context.canManagePartners}
           />
         </div>
 

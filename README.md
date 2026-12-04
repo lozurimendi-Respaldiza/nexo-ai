@@ -28,7 +28,7 @@ Abrir http://localhost:3000.
 ```bash
 npm run typecheck   # tsc --noEmit
 npm run lint        # eslint .  (0 errores, 0 avisos)
-npm run test        # vitest run  (106 pruebas, incluidas las críticas en vivo)
+npm run test        # vitest run  (126 pruebas, incluidas las críticas en vivo)
 npm run build       # next build (25 rutas)
 python scripts/check_migrations.py          # verificación estática del SQL
 python scripts/selftest_check_migrations.py  # autocomprobación del verificador
@@ -37,6 +37,7 @@ node scripts/verify_data_layer_b.mjs        # capa de datos en el servidor (27 r
 node scripts/verify_fase1_b.mjs             # cierre de la Fase 1 en el servidor (22 reglas)
 node scripts/verify_fase2_b.mjs             # verticales y catálogo en el servidor (22 reglas)
 node scripts/verify_fase3_b.mjs             # métricas por vertical en el servidor (26 reglas)
+node scripts/verify_fase4_b.mjs             # administrador de grupo en el servidor (41 reglas)
 ```
 
 Las verificaciones de Node deben quedar en verde antes de dar por cerrada una
@@ -44,12 +45,13 @@ entrega. El verificador de migraciones **no** sustituye a ejecutar el SQL
 contra PostgreSQL: solo detecta fallos estructurales.
 
 Las verificaciones en vivo (`verify_privacy_b.mjs`, `verify_data_layer_b.mjs`,
-`verify_fase1_b.mjs`, `verify_fase2_b.mjs` y `verify_fase3_b.mjs`) comparten el
-mismo proyecto, así que **no pueden ejecutarse en paralelo**: por eso
-`vitest.config.mts` fija `fileParallelism: false`. Cada una usa sus propias
-cuentas y sus propios nodos de socio, de modo que una no borra el escenario de
-otra. Todas son idempotentes: montan su propio escenario y lo limpian, y se
-pueden repetir en cualquier momento.
+`verify_fase1_b.mjs`, `verify_fase2_b.mjs`, `verify_fase3_b.mjs` y
+`verify_fase4_b.mjs`) comparten el mismo proyecto, así que **no pueden
+ejecutarse en paralelo**: por eso `vitest.config.mts` fija
+`fileParallelism: false`. Cada una usa sus propias cuentas y sus propios nodos
+de socio, de modo que una no borra el escenario de otra. Todas son
+idempotentes: montan su propio escenario y lo limpian, y se pueden repetir en
+cualquier momento.
 
 ## Variables de entorno
 
@@ -303,13 +305,120 @@ socio, celda de 5 socios publicada y celda de 2 suprimida, total suprimido con
 un hueco y publicado con dos, rechazo por la BD de una cohorte de 4 y de un
 recuento de 3, RLS de lectura de celdas y coincidencia con el dominio).
 
+## Fase 4: administrador de grupo
+
+Hasta aquí solo había dos roles: el titular de la red y el socio. El titular
+podía dar de alta, suspender, retirar y asignar equipo a cualquier nodo de su
+red, pero no delegaba nada: si no estaba delante, la red se paraba.
+
+Ahora un socio puede ser **administrador de grupo**: administra su propio
+subárbol. Puede dar de alta, activar, desactivar, retirar y asignar equipo a
+los socios que dependen de él. Y nada más.
+
+Los equipos los crea el titular de la red: el administrador reparte los que ya
+existen, no los inventa. Crear un equipo sigue siendo configuración de la red.
+
+### El cargo vive en el nodo de socio, no en el perfil
+
+La marca está en `public.partners.is_group_admin`, no en `profiles.role`. El
+alcance del cargo es jerárquico y cada login tiene un único nodo: un rol de
+cuenta ("soy el titular") no describe a un administrador de un grupo concreto.
+El perfil conserva los roles de cuenta (`owner` | `partner`).
+
+El cargo lo concede **solo el titular de la red**, y se puede retirar en
+cualquier momento. No hay delegación de cargo: un administrador no puede
+nombrar a otro administrador, así que la cadena de confianza no crece.
+
+### Qué decide la base de datos, y cómo
+
+| Pieza | Función |
+| --- | --- |
+| `private.admin_scope_partner_ids(viewer)` | Dónde puede colgar un alta: el subárbol del administrador, **menos** el subárbol de otro administrador que cuelgue de él. |
+| `private.managed_partner_ids(viewer)` | Qué nodos existentes puede gestionar: el alcance sin su propio nodo. |
+| `private.viewer_network_owner_id(viewer)` | Titular de la red de quien mira. Existe como función `SECURITY DEFINER` porque una política no puede consultar la tabla sobre la que se aplica. |
+| `private.guard_partner_admin_write()` | Trigger `BEFORE INSERT OR UPDATE`: valida **qué** se puede cambiar en una fila que la RLS ya ha dejado escribir. |
+| `partners_insert_group_admin` / `partners_update_manage` | Políticas RLS: el administrador solo alcanza filas de su red y dentro de su alcance. |
+
+Las dos capas hacen falta. La RLS decide *qué filas* son escribibles; el
+trigger decide *qué se puede cambiar* en ellas. Sin el trigger, un
+administrador podría mover un socio fuera de su subárbol (cambiar su
+patrocinio) o reasignar el `owner_id` de la fila: la RLS no puede ver el
+cambio de patrocinio sin recalcular el árbol en cada fila, el trigger sí,
+porque ve el valor viejo y el nuevo.
+
+Lo que el trigger impide, en concreto:
+
+- cambiar la red a la que pertenece un nodo (`owner_id` es inmutable);
+- conceder o retirar el cargo de administrador (solo el titular);
+- reasignar el login de un nodo;
+- mover un socio fuera del alcance o dejarlo sin patrocinio;
+- gestionar el propio nodo (nadie se gestiona a sí mismo desde aquí).
+
+### El anidamiento: un responsable por grupo
+
+Cuando un administrador cuelga de otro administrador, el subárbol del
+subordinado queda fuera del alcance del superior. El superior sí puede
+gestionar **al administrador subordinado** —es un socio de su subárbol—, pero no
+a los socios de ese subárbol: cada grupo tiene un único responsable y así no
+hay dos personas decidiendo sobre el mismo nodo.
+
+```
+Titular
+├── Administrador (ADM)
+│   ├── P1
+│   │   └── P11
+│   └── P2
+│       └── Administrador anidado (ADM2)
+│           └── P21
+└── Socio sin cargo (PLANO)
+```
+
+Alcance de cada uno (verificado en el servidor):
+
+| | Alcance | Gestiona |
+| --- | --- | --- |
+| Titular | los 8 nodos | los 7 restantes |
+| ADM | ADM, ADM2, P1, P11, P2 | ADM2, P1, P11, P2 (no P21, no PLANO) |
+| ADM2 | ADM2, P21 | P21 |
+| PLANO | — | — |
+
+### La cartera privada sigue siendo privada
+
+El cargo de administrador no abre ninguna cartera. `private.owned_partner_ids()`
+sigue siendo la única puerta a las oportunidades y contactos, y el
+administrador no lee ni las de sus socios ni las de su grupo: el RLS no lo
+permite. Lo que sí ve son las **celdas agregadas** de su subárbol, con el
+umbral k = 5 de la Fase 3 y su supresión complementaria.
+
+### Qué ve cada quien
+
+- **Socios**: el titular administra toda su red y nombra administradores; el
+  administrador ve su subárbol, con las acciones solo sobre los nodos que le
+  corresponden y una nota explícita cuando el nodo lo lleva otro
+  administrador.
+- **Métricas**: el administrador ve las celdas de su subárbol ya publicadas por
+  el titular. El recálculo sigue siendo tarea del titular: la RPC de recálculo
+  no admite a los socios.
+
+### Lo que la Fase 4 no hace
+
+- No hay delegación de cargo entre administradores.
+- El recálculo de métricas sigue siendo del titular, no del administrador.
+- No se ha tocado el empaquetado ni el despliegue de la aplicación (Fase 5).
+
+Verificación en vivo: `node scripts/verify_fase4_b.mjs` (41 reglas contra el
+servidor real: el modelo en la base de datos, los cuatro alcances por rol, lo
+que el administrador sí puede hacer, las seis cosas que no puede hacer, el
+socio sin cargo, la lectura de celdas agregadas, el ciclo de vida del cargo y
+la traza de auditoría).
+
 ## Estado real
 
 Ver `docs/` y `docs/DECISION-modelo-de-red.md` para el detalle de hallazgos,
 decisiones y riesgos.
 
 El esquema del modelo de red **está aplicado y verificado en el servidor**:
-12 migraciones versionadas en `supabase/migrations/`, aplicadas en el proyecto B
+13 migraciones versionadas en `supabase/migrations/`, aplicadas en el proyecto B
 y comprobadas contra PostgreSQL. El historial del proyecto
 (`supabase_migrations.schema_migrations`) se mantiene sincronizado con los
 ficheros del repositorio mediante `node scripts/sync_migration_history.mjs`.
@@ -319,11 +428,11 @@ pantallas de contactos, leads, tablero, dashboard, actividad, calendario, NBA,
 objeciones, plantillas, socios y onboarding leen y escriben a través del
 repositorio, y `NEXT_PUBLIC_*` apunta al proyecto B.
 
-Pendiente conocido: la gestión de roles de administrador y el empaquetado de
-la aplicación (Fase 5) siguen fuera de alcance. La captura de atributos
-sectoriales en los formularios y la segmentación por vertical en las métricas ya
-están hechas en la Fase 3. Queda fuera de alcance la supresión jerárquica
-completa entre grupos y el selector de oferta en el alta.
+Pendiente conocido: el **empaquetado de la aplicación** (instalación,
+despliegue y provisonamiento para un cliente final) sigue fuera de alcance, y
+es lo que queda para la Fase 5. La gestión de roles de administrador ya está
+hecha en la Fase 4. Queda fuera de alcance la supresión jerárquica completa
+entre grupos y el selector de oferta en el alta.
 
 ### Rotación de la clave de servidor
 

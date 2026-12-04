@@ -16,6 +16,7 @@
 
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { ACTIVE_ADMIN_STATUS } from "@/lib/domain/network-admin";
 import type { SupabaseClient, User } from "@supabase/supabase-js";
 import type { Database } from "@/lib/supabase/database.types";
 
@@ -38,6 +39,16 @@ export type NetworkContext = {
   partnerName: string;
   /** `true` si puede administrar socios y equipos de la red. */
   canManageNetwork: boolean;
+  /**
+   * `true` si el nodo propio administra su subarbol (administrador de grupo).
+   * El cargo solo es efectivo si el nodo esta activo.
+   */
+  isGroupAdmin: boolean;
+  /**
+   * `true` si puede dar de alta, activar, desactivar, retirar y asignar equipo
+   * a socios: el titular de la red o un administrador de grupo.
+   */
+  canManagePartners: boolean;
 };
 
 export type NetworkScope = {
@@ -70,7 +81,7 @@ export async function getNetworkContext(): Promise<NetworkContext> {
 
   const { data: partner } = await supabase
     .from("partners")
-    .select("id, owner_id, display_name")
+    .select("id, owner_id, display_name, status, is_group_admin")
     .eq("auth_user_id", user.id)
     .is("deleted_at", null)
     .limit(1)
@@ -80,6 +91,8 @@ export async function getNetworkContext(): Promise<NetworkContext> {
 
   const role: NetworkRole = profile?.role === "owner" ? "owner" : "partner";
   const isNetworkOwner = partner.owner_id === user.id;
+  const isGroupAdmin =
+    partner.is_group_admin && partner.status === ACTIVE_ADMIN_STATUS;
 
   return {
     supabase,
@@ -90,6 +103,8 @@ export async function getNetworkContext(): Promise<NetworkContext> {
     isNetworkOwner,
     partnerName: partner.display_name,
     canManageNetwork: isNetworkOwner,
+    isGroupAdmin,
+    canManagePartners: isNetworkOwner || isGroupAdmin,
   };
 }
 
@@ -114,7 +129,7 @@ export async function getNetworkContextOrNull(): Promise<NetworkContext | null> 
 
   const { data: partner } = await supabase
     .from("partners")
-    .select("id, owner_id, display_name")
+    .select("id, owner_id, display_name, status, is_group_admin")
     .eq("auth_user_id", user.id)
     .is("deleted_at", null)
     .limit(1)
@@ -123,6 +138,9 @@ export async function getNetworkContextOrNull(): Promise<NetworkContext | null> 
   if (!partner) return null;
 
   const role: NetworkRole = profile?.role === "owner" ? "owner" : "partner";
+  const isNetworkOwner = partner.owner_id === user.id;
+  const isGroupAdmin =
+    partner.is_group_admin && partner.status === ACTIVE_ADMIN_STATUS;
 
   return {
     supabase,
@@ -130,9 +148,11 @@ export async function getNetworkContextOrNull(): Promise<NetworkContext | null> 
     partnerId: partner.id,
     networkOwnerId: partner.owner_id,
     role,
-    isNetworkOwner: partner.owner_id === user.id,
+    isNetworkOwner,
     partnerName: partner.display_name,
-    canManageNetwork: partner.owner_id === user.id,
+    canManageNetwork: isNetworkOwner,
+    isGroupAdmin,
+    canManagePartners: isNetworkOwner || isGroupAdmin,
   };
 }
 

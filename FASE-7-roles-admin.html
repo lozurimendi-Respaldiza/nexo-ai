@@ -1,0 +1,997 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>NEXUS NETWORK CRM · Fase 4 · Administrador de grupo</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display&family=Outfit:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+<style>
+  :root{
+    --bg:#f7f5f0;
+    --card:#ffffff;
+    --line:#e9e3d6;
+    --line-soft:#f1ece1;
+    --primary:#2f6f5e;
+    --primary-soft:rgba(47,111,94,.08);
+    --primary-mid:rgba(47,111,94,.20);
+    --primary-strong:rgba(47,111,94,.14);
+    --ink:#14171e;
+    --body:#3a4256;
+    --muted:#7c7a72;
+    --faint:#c9c4b8;
+    --radius:16px;
+  }
+  *{box-sizing:border-box;}
+  html,body{margin:0;padding:0;}
+  body{
+    background:var(--bg);
+    color:var(--body);
+    font-family:'Outfit',system-ui,sans-serif;
+    font-size:16px;
+    line-height:1.6;
+    -webkit-font-smoothing:antialiased;
+  }
+  .wrap{max-width:1080px;margin:0 auto;padding:56px 24px 96px;}
+  h1,h2,h3{font-family:'DM Serif Display',Georgia,serif;font-weight:400;color:var(--ink);letter-spacing:-.005em;}
+  h1{font-size:clamp(30px,4.6vw,46px);line-height:1.12;margin:0 0 14px;}
+  h2{font-size:clamp(22px,2.8vw,29px);line-height:1.2;margin:0 0 6px;}
+  h3{font-size:18px;margin:0 0 4px;}
+  p{margin:0 0 12px;}
+  .lede{font-size:18px;max-width:64ch;margin-bottom:10px;}
+  .muted{color:var(--muted);font-size:14px;}
+  code,.mono{font-family:'JetBrains Mono',monospace;}
+  .kicker{
+    font-family:'JetBrains Mono',monospace;font-size:12px;letter-spacing:.14em;
+    text-transform:uppercase;color:var(--primary);margin-bottom:14px;
+  }
+  .hero{border-bottom:1px solid var(--line);padding-bottom:40px;margin-bottom:52px;}
+  .verdict{
+    display:inline-flex;align-items:center;gap:10px;
+    background:var(--primary-soft);color:var(--primary);
+    border:1px solid var(--primary-mid);
+    border-radius:999px;padding:7px 16px;font-size:14px;font-weight:500;margin-bottom:22px;
+  }
+  .verdict svg{width:16px;height:16px;}
+  section{margin-bottom:60px;}
+  .sec-head{display:flex;align-items:flex-start;gap:14px;margin-bottom:24px;}
+  .sec-head .ic{
+    flex:0 0 auto;width:34px;height:34px;border-radius:9px;
+    background:var(--primary-soft);color:var(--primary);
+    display:flex;align-items:center;justify-content:center;margin-top:2px;
+  }
+  .sec-head .ic svg{width:18px;height:18px;}
+  .card{
+    background:var(--card);border:1px solid var(--line);border-radius:var(--radius);
+    padding:26px;box-shadow:0 2px 8px rgba(0,0,0,.04);
+  }
+  .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:26px;}
+  @media(max-width:760px){.stats{grid-template-columns:repeat(2,1fr);}}
+  .stat{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px 16px;}
+  .stat .n{font-family:'DM Serif Display',serif;font-size:32px;color:var(--primary);line-height:1;}
+  .stat .l{font-size:13px;color:var(--muted);margin-top:6px;}
+
+  .layout{display:grid;grid-template-columns:1.25fr 1fr;gap:18px;align-items:start;}
+  .layout-even{display:grid;grid-template-columns:1fr 1fr;gap:18px;align-items:start;}
+  @media(max-width:900px){.layout,.layout-even{grid-template-columns:1fr;}}
+
+  .rules{list-style:none;margin:0;padding:0;}
+  .rules li{
+    display:flex;gap:12px;padding:11px 0;border-bottom:1px dashed var(--line);
+    font-size:14.5px;
+  }
+  .rules li:last-child{border-bottom:0;}
+  .rules svg{width:17px;height:17px;flex:0 0 auto;color:var(--primary);margin-top:3px;}
+  .rules .off{color:var(--faint);}
+
+  table{width:100%;border-collapse:collapse;font-size:14.5px;}
+  th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line-soft);vertical-align:top;}
+  th{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);font-weight:600;}
+  tbody tr:last-child td{border-bottom:0;}
+  td.mono{font-size:13.5px;}
+  .cell-yes{color:var(--primary);font-weight:600;white-space:nowrap;}
+  .cell-no{color:var(--muted);white-space:nowrap;}
+  .cell-yes svg,.cell-no svg{width:16px;height:16px;vertical-align:-3px;margin-right:6px;}
+  .col-admin{background:var(--primary-soft);}
+
+  .bench{display:grid;grid-template-columns:200px 1fr 96px;gap:12px;align-items:center;padding:7px 0;}
+  .bench-track{height:16px;background:var(--line-soft);border-radius:6px;overflow:hidden;}
+  .bench-fill{height:100%;background:var(--primary);border-radius:6px;}
+  .bench-fill.hollow{background:var(--faint);}
+  .bench-val{font-family:'JetBrains Mono',monospace;font-size:13px;color:var(--ink);text-align:right;}
+  .bench-label{font-size:14.5px;color:var(--ink);}
+  .bench-label small{display:block;color:var(--muted);font-size:12.5px;}
+
+  .note{
+    background:var(--primary-soft);border:1px solid var(--primary-mid);
+    border-radius:14px;padding:18px 20px;font-size:14.5px;
+  }
+  .note h3{color:var(--primary);font-size:15.5px;}
+  .note--plain{background:var(--card);border:1px solid var(--line);}
+  .note--plain h3{color:var(--ink);}
+
+  .kv{display:grid;grid-template-columns:170px 1fr;row-gap:10px;column-gap:16px;margin:0;}
+  .kv dt{color:var(--muted);border-bottom:1px dashed var(--line);padding-bottom:8px;}
+  .kv dd{margin:0;border-bottom:1px dashed var(--line);padding-bottom:8px;font-size:14.5px;color:var(--ink);}
+
+  figure{margin:0;}
+  figcaption{font-size:13px;color:var(--muted);margin-top:12px;}
+  .diagram{width:100%;height:auto;display:block;}
+
+  .pill{
+    display:inline-block;font-family:'JetBrains Mono',monospace;font-size:12px;
+    border-radius:999px;padding:3px 10px;border:1px solid var(--primary-mid);
+    background:var(--primary-soft);color:var(--primary);margin:0 6px 6px 0;
+  }
+  .pill.mute{border-color:var(--line);background:var(--line-soft);color:var(--muted);}
+
+  /* --- selector de rol --- */
+  .rolebar{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:18px;}
+  .rolebar button{
+    font-family:'Outfit',sans-serif;font-size:14px;font-weight:500;
+    background:var(--card);color:var(--body);border:1px solid var(--line);
+    border-radius:999px;padding:8px 16px;cursor:pointer;
+    transition:all .2s ease;
+  }
+  .rolebar button:hover{border-color:var(--primary-mid);color:var(--primary);transform:translateY(-1px);}
+  .rolebar button[aria-pressed="true"]{
+    background:var(--primary);border-color:var(--primary);color:#f7f5f0;
+  }
+  .rolebar button:focus-visible{outline:2px solid var(--primary);outline-offset:2px;}
+  .hint{font-size:13px;color:var(--muted);margin:0 0 14px;}
+
+  /* --- nodos del arbol --- */
+  .node{cursor:default;}
+  .node.clickable{cursor:pointer;}
+  .node .box{fill:#ffffff;stroke:var(--line);stroke-width:1.5;transition:fill .2s ease,stroke .2s ease;}
+  .node .t1{font-family:'Outfit',sans-serif;font-size:14px;font-weight:600;fill:var(--ink);}
+  .node .t2{font-family:'JetBrains Mono',monospace;font-size:10.5px;fill:var(--muted);letter-spacing:.04em;}
+  .node.in-scope .box{fill:var(--primary-soft);stroke:var(--primary);}
+  .node.in-scope .t2{fill:var(--primary);}
+  .node.managed .box{fill:var(--primary-strong);stroke:var(--primary);stroke-width:2.4;}
+  .node.managed .t1{fill:var(--primary);}
+  .node.out .box{fill:var(--line-soft);stroke:var(--faint);stroke-dasharray:5 4;}
+  .node.out .t1{fill:var(--muted);font-weight:400;}
+  .node.out .t2{fill:var(--faint);}
+  .node.clickable:hover .box{stroke:var(--primary);stroke-width:2.4;}
+  .edge{fill:none;stroke:var(--faint);stroke-width:1.6;}
+  .edge.on{stroke:var(--primary);stroke-width:2.2;}
+  .legend{display:flex;flex-wrap:wrap;gap:20px;margin-top:14px;font-size:13px;color:var(--muted);}
+  .legend i{display:inline-block;width:13px;height:13px;border-radius:4px;margin-right:7px;vertical-align:-2px;}
+  .lg-scope{background:var(--primary-soft);border:1.5px solid var(--primary);}
+  .lg-managed{background:var(--primary-strong);border:2px solid var(--primary);}
+  .lg-out{background:var(--line-soft);border:1.5px dashed var(--faint);}
+
+  .scope-panel{
+    background:var(--card);border:1px solid var(--line);border-radius:var(--radius);
+    padding:22px 24px;box-shadow:0 2px 8px rgba(0,0,0,.04);
+  }
+  .scope-panel .role-title{font-family:'DM Serif Display',serif;font-size:22px;color:var(--ink);}
+  .scope-panel .tagline{font-size:13.5px;color:var(--muted);margin-bottom:14px;}
+
+  footer{border-top:1px solid var(--line);padding-top:22px;color:var(--muted);font-size:13.5px;}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header class="hero">
+    <p class="kicker">Nexus Network CRM · Fase 4</p>
+    <div class="verdict">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+      Alcance verificado con una sonda real contra el servidor · 8 nodos de escenario
+    </div>
+    <h1>El administrador de grupo: poder sobre su subárbol y nada más</h1>
+    <p class="lede">
+      Los únicos roles que había eran dos: el <strong>titular</strong>, dueño de la
+      red, y el <strong>socio</strong>, cada nodo de la red. En cuanto la red crece,
+      el titular tiene que dar de alta, activar y asignar equipo a todos los socios
+      él solo, y la única forma de repartir ese trabajo es entregar el control de
+      toda la red… o nada. Esta fase añade un tercer rol: el
+      <strong>administrador de grupo</strong>, que administra <strong>su propio
+      subárbol</strong>. No es un titular con menos botones: es un alcance
+      distinto, atado a la estructura de socios y resuelto en PostgreSQL.
+    </p>
+    <p class="muted">
+      La decisión: el cargo lo concede el titular, se registra en el nodo de socio
+      (no en el perfil de usuario) y los permisos se resuelven en tres capas
+      —navegador, dominio TypeScript y base de datos—, donde la última tiene la
+      última palabra.
+    </p>
+  </header>
+
+  <section>
+    <div class="stats">
+      <div class="stat"><div class="n">8</div><div class="l">nodos en el escenario verificado</div></div>
+      <div class="stat"><div class="n">2</div><div class="l">niveles de administración encadenados</div></div>
+      <div class="stat"><div class="n">k = 5</div><div class="l">umbral de métricas que sigue vigente</div></div>
+      <div class="stat"><div class="n">0</div><div class="l">decisiones de permiso tomadas en el navegador</div></div>
+    </div>
+  </section>
+
+  <section>
+    <div class="sec-head">
+      <div class="ic">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 2 7l10 5 10-5-10-5Z"/><path d="M2 17l10 5 10-5M2 12l10 5 10-5"/></svg>
+      </div>
+      <div>
+        <h2>El cargo vive en el nodo de socio</h2>
+        <p class="muted">Un cargo que pertenece a una persona dentro de una red es una propiedad del <em>nodo</em>, no de la cuenta. Por eso el almacenamiento lo decide la estructura y no el perfil.</p>
+      </div>
+    </div>
+
+    <figure>
+      <svg class="diagram" viewBox="0 0 1000 330" role="img" aria-label="Diagrama: el cargo de administrador de grupo se registra en el nodo de socio mediante la marca is_group_admin y no en el perfil de usuario; el alcance es el subarbol y la cartera privada de otros queda fuera">
+        <defs>
+          <marker id="ar4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M0 0 L10 5 L0 10 z" fill="#2f6f5e" opacity="0.6"/>
+          </marker>
+        </defs>
+
+        <rect x="10" y="16" width="980" height="86" rx="14" fill="#ffffff" stroke="#e9e3d6"/>
+        <text x="34" y="46" font-family="JetBrains Mono, monospace" font-size="12" fill="#7c7a72" letter-spacing="1.4">DÓNDE VIVE EL CARGO</text>
+        <text x="34" y="76" font-family="DM Serif Display, serif" font-size="19" fill="#14171e">En el nodo de socio, no en el perfil de usuario</text>
+        <text x="660" y="60" font-family="JetBrains Mono, monospace" font-size="13" fill="#2f6f5e">partners.is_group_admin</text>
+        <text x="660" y="82" font-family="Outfit, sans-serif" font-size="13" fill="#7c7a72">marca de grupo · la concede el titular</text>
+
+        <path d="M500 106 L 500 130" stroke="#2f6f5e" stroke-width="2" marker-end="url(#ar4)" opacity="0.6"/>
+
+        <rect x="10" y="134" width="480" height="176" rx="14" fill="#ffffff" stroke="#e9e3d6"/>
+        <text x="34" y="164" font-family="JetBrains Mono, monospace" font-size="12" fill="#7c7a72" letter-spacing="1.4">ALCANCE</text>
+        <text x="34" y="194" font-family="DM Serif Display, serif" font-size="19" fill="#14171e">El subárbol que cuelga de su nodo</text>
+        <text x="34" y="226" font-family="Outfit, sans-serif" font-size="14" fill="#3a4256">Lo que el administrador gobierna:</text>
+        <text x="34" y="250" font-family="Outfit, sans-serif" font-size="14" fill="#3a4256">altas, activaciones, bajas, retiros y equipo.</text>
+        <rect x="34" y="266" width="300" height="30" rx="8" fill="rgba(47,111,94,.08)" stroke="rgba(47,111,94,.3)"/>
+        <text x="48" y="286" font-family="JetBrains Mono, monospace" font-size="12" fill="#2f6f5e">alcance = subárbol propio</text>
+
+        <rect x="510" y="134" width="480" height="176" rx="14" fill="#f1ece1" stroke="#c9c4b8" stroke-dasharray="5 4"/>
+        <text x="534" y="164" font-family="JetBrains Mono, monospace" font-size="12" fill="#7c7a72" letter-spacing="1.4">CARTERA AJENA</text>
+        <text x="534" y="194" font-family="DM Serif Display, serif" font-size="19" fill="#7c7a72">Lo que nunca entra en su pantalla</text>
+        <text x="534" y="226" font-family="Outfit, sans-serif" font-size="14" fill="#7c7a72">Las oportunidades de otro socio no se leen:</text>
+        <text x="534" y="250" font-family="Outfit, sans-serif" font-size="14" fill="#7c7a72">ni enteras, ni por encima, ni "de un vistazo".</text>
+        <rect x="534" y="266" width="300" height="30" rx="8" fill="#ffffff" stroke="#c9c4b8"/>
+        <text x="548" y="286" font-family="JetBrains Mono, monospace" font-size="12" fill="#7c7a72">no es un permiso de lectura</text>
+      </svg>
+      <figcaption>
+        Conceder el cargo es escribir una marca en el nodo de socio. El usuario
+        puede entrar y salir de la red sin que el cargo se mueva: el cargo
+        describe la posición dentro del árbol, no a la persona.
+      </figcaption>
+    </figure>
+
+    <div class="layout" style="margin-top:22px">
+      <div class="card">
+        <h3>Alcance frente a cartera: dos cosas distintas</h3>
+        <dl class="kv" style="margin-top:12px">
+          <dt>Alcance</dt>
+          <dd>El conjunto de socios que cuelgan del nodo del administrador. Es lo que puede dar de alta, activar, desactivar, retirar y equipar.</dd>
+          <dt>Cartera propia</dt>
+          <dd>Las oportunidades del propio socio. Cada uno ve las suyas y solo las suyas, con o sin cargo.</dd>
+          <dt>Cartera ajena</dt>
+          <dd>Nunca. El administrador gobierna personas y su pertenencia al grupo; no lee el contenido de sus oportunidades.</dd>
+          <dt>Métricas</dt>
+          <dd>Solo en agregado y solo si la celda está publicada por el umbral k = 5. El administrador no las publica.</dd>
+        </dl>
+      </div>
+      <div class="card">
+        <h3>Quién concede el cargo</h3>
+        <ul class="rules" style="margin-top:10px">
+          <li>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+            <span>Solo el <strong>titular</strong> de la red puede marcar un nodo como <span class="mono">is_group_admin</span>.</span>
+          </li>
+          <li class="off">
+            <svg class="off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+            <span>Un administrador de grupo <strong>no</strong> puede conceder el cargo a nadie: ni a sus socios, ni a otro administrador.</span>
+          </li>
+          <li class="off">
+            <svg class="off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+            <span>No hay delegación de cargo entre administradores: el que lo tiene no lo pasa.</span>
+          </li>
+          <li>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+            <span>Quitar el cargo es tan sencillo como la marca que lo creó: se borra en el nodo y el alcance vuelve a ser vacío.</span>
+          </li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="sec-head">
+      <div class="ic">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="3"/><circle cx="12" cy="19" r="3"/><path d="M12 8v8"/></svg>
+      </div>
+      <div>
+        <h2>El árbol y el alcance de cada rol</h2>
+        <p class="muted">El mismo escenario, con cuatro roles y los valores que devolvió la sonda real contra el servidor. Elige un rol para ver su alcance sobre el árbol.</p>
+      </div>
+    </div>
+
+    <div class="rolebar" role="group" aria-label="Seleccionar rol del escenario">
+      <button type="button" data-role="titular" aria-pressed="false">Titular</button>
+      <button type="button" data-role="adm" aria-pressed="true">Administrador (ADM)</button>
+      <button type="button" data-role="adm2" aria-pressed="false">Administrador anidado (ADM2)</button>
+      <button type="button" data-role="plano" aria-pressed="false">Socio sin cargo (PLANO)</button>
+    </div>
+    <p class="hint">Los cuatro nodos con cargo son pulsables; los socios de la red se muestran como están.</p>
+
+    <figure>
+      <svg id="arbol" class="diagram" viewBox="0 0 1080 430" role="img" aria-label="Arbol de socios de ocho nodos: titular con un administrador de grupo y un socio sin cargo; el administrador de grupo cuelga de P1 con P11 y de P2 con un administrador anidado que tiene P21">
+        <g class="edges">
+          <path class="edge" data-from="titular" data-to="adm" d="M185 202 H215 V152 H245"/>
+          <path class="edge" data-from="titular" data-to="plano" d="M185 202 H215 V272 H245"/>
+          <path class="edge" data-from="adm" data-to="p1" d="M410 152 H440 V92 H470"/>
+          <path class="edge" data-from="adm" data-to="p2" d="M410 152 H440 V212 H470"/>
+          <path class="edge" data-from="p1" data-to="p11" d="M635 92 H695"/>
+          <path class="edge" data-from="p2" data-to="adm2" d="M635 212 H695"/>
+          <path class="edge" data-from="adm2" data-to="p21" d="M860 212 H895"/>
+        </g>
+
+        <g class="node clickable" data-node="titular" data-role="titular">
+          <rect class="box" x="20" y="180" width="165" height="44" rx="10"/>
+          <text class="t1" x="36" y="200">Titular</text>
+          <text class="t2" x="36" y="215">TITULAR DE LA RED</text>
+        </g>
+        <g class="node clickable" data-node="adm" data-role="adm">
+          <rect class="box" x="245" y="130" width="165" height="44" rx="10"/>
+          <text class="t1" x="261" y="150">Administrador</text>
+          <text class="t2" x="261" y="165">ADM · ADMIN. GRUPO</text>
+        </g>
+        <g class="node" data-node="plano">
+          <rect class="box" x="245" y="250" width="165" height="44" rx="10"/>
+          <text class="t1" x="261" y="270">Socio sin cargo</text>
+          <text class="t2" x="261" y="285">PLANO</text>
+        </g>
+        <g class="node" data-node="p1">
+          <rect class="box" x="470" y="70" width="165" height="44" rx="10"/>
+          <text class="t1" x="486" y="90">Socio</text>
+          <text class="t2" x="486" y="105">P1</text>
+        </g>
+        <g class="node" data-node="p11">
+          <rect class="box" x="695" y="70" width="165" height="44" rx="10"/>
+          <text class="t1" x="711" y="90">Socio</text>
+          <text class="t2" x="711" y="105">P11</text>
+        </g>
+        <g class="node" data-node="p2">
+          <rect class="box" x="470" y="190" width="165" height="44" rx="10"/>
+          <text class="t1" x="486" y="210">Socio</text>
+          <text class="t2" x="486" y="225">P2</text>
+        </g>
+        <g class="node clickable" data-node="adm2" data-role="adm2">
+          <rect class="box" x="695" y="190" width="165" height="44" rx="10"/>
+          <text class="t1" x="711" y="210">Admin. anidado</text>
+          <text class="t2" x="711" y="225">ADM2 · ADMIN. GRUPO</text>
+        </g>
+        <g class="node" data-node="p21">
+          <rect class="box" x="895" y="190" width="165" height="44" rx="10"/>
+          <text class="t1" x="911" y="210">Socio</text>
+          <text class="t2" x="911" y="225">P21</text>
+        </g>
+
+        <text x="20" y="350" font-family="JetBrains Mono, monospace" font-size="11" fill="#7c7a72" letter-spacing="1.4">LECTURA DEL DIBUJO</text>
+        <text x="20" y="376" font-family="Outfit, sans-serif" font-size="14" fill="#3a4256">El administrador anidado (ADM2) cuelga de P2, que a su vez cuelga del administrador (ADM).</text>
+        <text x="20" y="400" font-family="Outfit, sans-serif" font-size="14" fill="#3a4256">Por eso P21 no está en el alcance de ADM: pertenece al subárbol de su subordinado.</text>
+      </svg>
+      <div class="legend">
+        <span><i class="lg-managed"></i>gestiona directamente</span>
+        <span><i class="lg-scope"></i>dentro de su alcance</span>
+        <span><i class="lg-out"></i>fuera de su alcance</span>
+      </div>
+      <figcaption>
+        El alcance de un administrador es su subárbol <em>con el BRO</em>: incluye a
+        sus socios, a los socios de esos socios y al propio administrador anidado
+        que cuelga por debajo, pero no baja al subárbol de ese subordinado.
+      </figcaption>
+    </figure>
+
+    <div class="scope-panel" style="margin-top:22px">
+      <div class="role-title" id="roleTitle">Administrador (ADM)</div>
+      <div class="tagline" id="roleTag">Cargo de administrador de grupo en el nodo ADM</div>
+      <dl class="kv">
+        <dt>Alcance</dt><dd class="mono" id="roleScope">{ADM, ADM2, P1, P11, P2}</dd>
+        <dt>Gestiona</dt><dd class="mono" id="roleManages">{ADM2, P1, P11, P2}</dd>
+        <dt>No gestiona</dt><dd id="roleNo">P21 (depende del administrador anidado ADM2), ni PLANO</dd>
+      </dl>
+    </div>
+
+    <div class="card" style="margin-top:18px">
+      <h3>Los cuatro roles, tal como los devolvió la sonda</h3>
+      <table style="margin-top:10px">
+        <thead>
+          <tr>
+            <th>Rol</th>
+            <th>Alcance</th>
+            <th>Gestiona</th>
+            <th>Fuera de su alcance</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>Titular</td>
+            <td>toda la red (8 nodos)</td>
+            <td>los 7 restantes (todos menos el)</td>
+            <td>ninguno</td>
+          </tr>
+          <tr class="col-admin">
+            <td>Administrador (ADM)</td>
+            <td class="mono">{ADM, ADM2, P1, P11, P2}</td>
+            <td class="mono">{ADM2, P1, P11, P2}</td>
+            <td>P21 (depende del administrador anidado ADM2), ni PLANO</td>
+          </tr>
+          <tr>
+            <td>Administrador anidado (ADM2)</td>
+            <td class="mono">{ADM2, P21}</td>
+            <td class="mono">{P21}</td>
+            <td>el resto de la red</td>
+          </tr>
+          <tr>
+            <td>Socio sin cargo (PLANO)</td>
+            <td class="mono">{}</td>
+            <td class="mono">{}</td>
+            <td>toda la red</td>
+          </tr>
+        </tbody>
+      </table>
+      <p class="muted" style="margin-top:14px">
+        El titular es el único que administra 7 socios; el administrador de grupo
+        administra 4; el administrador anidado, 1; el socio sin cargo, ninguno.
+        Ni el alcance ni la gestión son transitivos hacia abajo: la cascada se
+        detiene en el subordinado.
+      </p>
+    </div>
+  </section>
+
+  <section>
+    <div class="sec-head">
+      <div class="ic">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+      </div>
+      <div>
+        <h2>Qué puede y qué no puede</h2>
+        <p class="muted">El cargo no es "titular de la red": es una franja del árbol. Comparado con los otros dos roles, cada línea dice quién decide.</p>
+      </div>
+    </div>
+
+    <div class="card">
+      <table>
+        <thead>
+          <tr>
+            <th>Acción</th>
+            <th class="col-admin">Administrador de grupo</th>
+            <th>Titular de la red</th>
+            <th>Socio sin cargo</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>Dar de alta un socio</td>
+            <td class="cell-yes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>Sí, en su subárbol</td>
+            <td class="cell-yes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>Sí, en toda la red</td>
+            <td class="cell-no"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg>No</td>
+          </tr>
+          <tr>
+            <td>Activar o desactivar un socio</td>
+            <td class="cell-yes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>Sí, en su subárbol</td>
+            <td class="cell-yes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>Sí</td>
+            <td class="cell-no"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg>No</td>
+          </tr>
+          <tr>
+            <td>Retirar un socio</td>
+            <td class="cell-yes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>Sí, en su subárbol</td>
+            <td class="cell-yes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>Sí</td>
+            <td class="cell-no"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg>No</td>
+          </tr>
+          <tr>
+            <td>Asignar equipo a un socio</td>
+            <td class="cell-yes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>Sí, en su subárbol</td>
+            <td class="cell-yes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>Sí</td>
+            <td class="cell-no"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg>No</td>
+          </tr>
+          <tr>
+            <td>Mover un socio de un subárbol a otro</td>
+            <td class="cell-no"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg>No</td>
+            <td class="cell-yes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>Sí</td>
+            <td class="cell-no"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg>No</td>
+          </tr>
+          <tr>
+            <td>Traer a alguien de fuera de su subárbol</td>
+            <td class="cell-no"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg>No</td>
+            <td class="cell-yes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>Sí</td>
+            <td class="cell-no"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg>No</td>
+          </tr>
+          <tr>
+            <td>Conceder el cargo de administrador</td>
+            <td class="cell-no"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg>No</td>
+            <td class="cell-yes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>Sí, es el único que puede</td>
+            <td class="cell-no"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg>No</td>
+          </tr>
+          <tr>
+            <td>Leer la cartera privada de otro socio</td>
+            <td class="cell-no"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg>No</td>
+            <td class="cell-no"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg>No</td>
+            <td class="cell-no"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg>No</td>
+          </tr>
+          <tr>
+            <td>Publicar o recalcular métricas</td>
+            <td class="cell-no"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg>No</td>
+            <td class="cell-yes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>Sí</td>
+            <td class="cell-no"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg>No</td>
+          </tr>
+          <tr>
+            <td>Ver celdas agregadas ya publicadas</td>
+            <td class="cell-yes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>Sí, con k = 5</td>
+            <td class="cell-yes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>Sí</td>
+            <td class="cell-yes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>Sí, las de su subárbol</td>
+          </tr>
+        </tbody>
+      </table>
+      <p class="muted" style="margin-top:14px">
+        La columna del administrador de grupo tiene tres líneas bloqueadas:
+        mover, adoptar y conceder. Ninguna se puede resolver "con permisos", porque
+        no son permisos: son movimientos de nodos, y mover un nodo es cambiar el
+        árbol que define el alcance de todo el mundo.
+      </p>
+    </div>
+  </section>
+
+  <section>
+    <div class="sec-head">
+      <div class="ic">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 21V9"/></svg>
+      </div>
+      <div>
+        <h2>Dónde se decide: tres capas</h2>
+        <p class="muted">El navegador pinta botones, el dominio explica reglas y PostgreSQL decide. Por eso la regla vive en el servidor y no en el frontend.</p>
+      </div>
+    </div>
+
+    <figure>
+      <svg class="diagram" viewBox="0 0 1000 340" role="img" aria-label="Diagrama en tres capas: el navegador pide la accion sobre un socio, el dominio TypeScript resuelve el subarbol y devuelve not_authorized si procede, y PostgreSQL lo aplica con RLS y triggers">
+        <defs>
+          <marker id="ar5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M0 0 L10 5 L0 10 z" fill="#2f6f5e" opacity="0.6"/>
+          </marker>
+        </defs>
+
+        <rect x="10" y="16" width="980" height="82" rx="14" fill="#ffffff" stroke="#e9e3d6"/>
+        <text x="34" y="44" font-family="JetBrains Mono, monospace" font-size="12" fill="#7c7a72" letter-spacing="1.4">CAPA 1 · NAVEGADOR</text>
+        <text x="34" y="72" font-family="DM Serif Display, serif" font-size="19" fill="#14171e">Pide la acción sobre un socio y la muestra</text>
+        <text x="660" y="66" font-family="JetBrains Mono, monospace" font-size="13" fill="#3a4256">alta · activar · retirar · equipo</text>
+
+        <path d="M500 102 L 500 124" stroke="#2f6f5e" stroke-width="2" marker-end="url(#ar5)" opacity="0.6"/>
+
+        <rect x="10" y="128" width="980" height="82" rx="14" fill="#ffffff" stroke="#e9e3d6"/>
+        <text x="34" y="156" font-family="JetBrains Mono, monospace" font-size="12" fill="#7c7a72" letter-spacing="1.4">CAPA 2 · DOMINIO (TYPESCRIPT)</text>
+        <text x="34" y="184" font-family="DM Serif Display, serif" font-size="19" fill="#14171e">Resuelve el subárbol y dice qué se puede pedir</text>
+        <text x="660" y="178" font-family="JetBrains Mono, monospace" font-size="13" fill="#3a4256">src/lib/domain/network-admin.ts</text>
+
+        <path d="M500 214 L 500 236" stroke="#2f6f5e" stroke-width="2" marker-end="url(#ar5)" opacity="0.6"/>
+
+        <rect x="10" y="240" width="980" height="82" rx="14" fill="rgba(47,111,94,.06)" stroke="rgba(47,111,94,.3)"/>
+        <text x="34" y="268" font-family="JetBrains Mono, monospace" font-size="12" fill="#2f6f5e" letter-spacing="1.4">CAPA 3 · SERVIDOR (POSTGRESQL)</text>
+        <text x="34" y="296" font-family="DM Serif Display, serif" font-size="19" fill="#14171e">Filtra con RLS y valida la operación con un trigger</text>
+        <text x="720" y="290" font-family="JetBrains Mono, monospace" font-size="13" fill="#3a4256">supabase/migrations/…group_admin.sql</text>
+      </svg>
+      <figcaption>
+        El navegador decide qué botón se pinta; la base de datos decide qué
+        cambio se guarda. Un administrador de grupo que manipule la interfaz
+        desde la consola del navegador se encuentra con la misma respuesta que
+        cualquier otro usuario.
+      </figcaption>
+    </figure>
+
+    <div class="layout-even" style="margin-top:22px">
+      <div class="card">
+        <h3>Por qué hacen falta las dos cosas del servidor</h3>
+        <ul class="rules" style="margin-top:10px">
+          <li>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+            <span><strong>La RLS filtra filas.</strong> Decide qué socios ve y cuáles puede tocar el administrador, en función de su subárbol y de la sesión abierta. Es la barrera que hace invisible lo que queda fuera.</span>
+          </li>
+          <li>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+            <span><strong>El trigger valida la operación.</strong> La RLS no impide reasignar un nodo: filtrar filas y alterar el árbol son cosas distintas. El trigger rechaza el movimiento fuera del subárbol y la marca de administrador que no viene del titular.</span>
+          </li>
+          <li class="off">
+            <svg class="off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+            <span>Sin el trigger, la RLS seguiría dejando pasar un socio del grupo a otro grupo: la fila es visible, luego el cambio parece legítimo.</span>
+          </li>
+          <li class="off">
+            <svg class="off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+            <span>Sin la RLS, el trigger solo detectaría operaciones manifiestamente incorrectas, pero no escondería las filas que no le corresponden.</span>
+          </li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3>Lo que hace el dominio</h3>
+        <ul class="rules" style="margin-top:10px">
+          <li>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+            <span>Calcula el subárbol del administrador a partir de los socios, para saber qué filas son suyas.</span>
+          </li>
+          <li>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+            <span>Traduce la acción del panel en una operación que el servidor sí puede valorar.</span>
+          </li>
+          <li>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+            <span>Devuelve un error de autorización claro cuando la acción está fuera del alcance.</span>
+          </li>
+          <li class="off">
+            <svg class="off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+            <span>El dominio no es la autoridad: si el servidor dice que no, no es, aunque el código local lo permitiese.</span>
+          </li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="sec-head">
+      <div class="ic">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 17l6-6-6-6"/><path d="M12 19h8"/></svg>
+      </div>
+      <div>
+        <h2>Anidamiento: un único responsable por grupo</h2>
+        <p class="muted">Un administrador puede colgar de otro administrador. Entonces cada grupo tiene una sola persona responsable, y la cadena no se bifurca.</p>
+      </div>
+    </div>
+
+    <figure>
+      <svg class="diagram" viewBox="0 0 1000 300" role="img" aria-label="Diagrama de la cadena de administradores: el titular sobre ADM, ADM sobre ADM2; el superior gestiona al subordinado pero no a los socios del subarbol del subordinado">
+        <defs>
+          <marker id="ar6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M0 0 L10 5 L0 10 z" fill="#2f6f5e" opacity="0.6"/>
+          </marker>
+        </defs>
+
+        <rect x="10" y="16" width="960" height="52" rx="12" fill="#ffffff" stroke="#e9e3d6"/>
+        <text x="34" y="38" font-family="JetBrains Mono, monospace" font-size="11" fill="#7c7a72" letter-spacing="1.4">NIVEL 0</text>
+        <text x="34" y="58" font-family="DM Serif Display, serif" font-size="18" fill="#14171e">Titular</text>
+        <text x="600" y="50" font-family="Outfit, sans-serif" font-size="13.5" fill="#3a4256">Concede el cargo y responde de toda la red.</text>
+
+        <path d="M120 72 L 120 96" stroke="#2f6f5e" stroke-width="2" marker-end="url(#ar6)" opacity="0.6"/>
+
+        <rect x="10" y="100" width="960" height="52" rx="12" fill="rgba(47,111,94,.06)" stroke="rgba(47,111,94,.3)"/>
+        <text x="34" y="122" font-family="JetBrains Mono, monospace" font-size="11" fill="#2f6f5e" letter-spacing="1.4">NIVEL 1</text>
+        <text x="34" y="142" font-family="DM Serif Display, serif" font-size="18" fill="#14171e">Administrador ADM</text>
+        <text x="600" y="134" font-family="Outfit, sans-serif" font-size="13.5" fill="#3a4256">Un responsable de su subárbol. Lo cuelga el titular.</text>
+
+        <path d="M120 156 L 120 180" stroke="#2f6f5e" stroke-width="2" marker-end="url(#ar6)" opacity="0.6"/>
+
+        <rect x="10" y="184" width="960" height="52" rx="12" fill="rgba(47,111,94,.06)" stroke="rgba(47,111,94,.3)"/>
+        <text x="34" y="206" font-family="JetBrains Mono, monospace" font-size="11" fill="#2f6f5e" letter-spacing="1.4">NIVEL 2</text>
+        <text x="34" y="226" font-family="DM Serif Display, serif" font-size="18" fill="#14171e">Administrador anidado ADM2</text>
+        <text x="600" y="218" font-family="Outfit, sans-serif" font-size="13.5" fill="#3a4256">Cuelga de un socio (P2) que es del subárbol de ADM.</text>
+
+        <rect x="10" y="252" width="470" height="40" rx="10" fill="#ffffff" stroke="#e9e3d6"/>
+        <text x="28" y="277" font-family="Outfit, sans-serif" font-size="13.5" fill="#3a4256">El superior gestiona al subordinado: es un socio de su subárbol.</text>
+        <rect x="500" y="252" width="470" height="40" rx="10" fill="#f1ece1" stroke="#c9c4b8" stroke-dasharray="5 4"/>
+        <text x="518" y="277" font-family="Outfit, sans-serif" font-size="13.5" fill="#7c7a72">Pero no a los socios del subárbol del subordinado.</text>
+      </svg>
+      <figcaption>
+        La regla es deliberadamente dura: la responsabilidad de un grupo no se
+        reparte. Si dos administradores colgasen del mismo grupo, la pregunta
+        "quién aprueba esto" dejaría de tener respuesta, y el modelo de permisos
+        necesitaría un desempate que nadie ha pedido.
+      </figcaption>
+    </figure>
+
+    <div class="layout" style="margin-top:22px">
+      <div class="card">
+        <h3>Consecuencias del anidamiento</h3>
+        <ul class="rules" style="margin-top:10px">
+          <li>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+            <span><strong>El alcance no baja en cascada.</strong> Que ADM gestionara a ADM2 no le da a ADM la gestión de P21, que cuelga de ADM2.</span>
+          </li>
+          <li>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+            <span><strong>El cargo no se hereda.</strong> Los socios del subárbol de ADM2 siguen siendo socios: no heredan ninguna capacidad de gestión.</span>
+          </li>
+          <li>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+            <span><strong>La cadena es lineal.</strong> Cada administrador cuelga de un solo predecesor, así que siempre se puede escalar hasta el titular.</span>
+          </li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3>Lo que el anidamiento no abre</h3>
+        <ul class="rules" style="margin-top:10px">
+          <li class="off">
+            <svg class="off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+            <span>Delegar el cargo: el administrador no puede nombrar a otro administrador.</span>
+          </li>
+          <li class="off">
+            <svg class="off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+            <span>Adoptar socios de otros grupos: ni entrar ni salir del subárbol.</span>
+          </li>
+          <li class="off">
+            <svg class="off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+            <span>Ver la cartera del subordinado ni la de sus socios.</span>
+          </li>
+          <li class="off">
+            <svg class="off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+            <span>Publicar métricas: el recálculo sigue siendo del titular.</span>
+          </li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="sec-head">
+      <div class="ic">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M7 15l4-5 3 3 5-7"/></svg>
+      </div>
+      <div>
+        <h2>Las métricas: el mismo umbral de siempre</h2>
+        <p class="muted">El cargo nuevo no abre datos. Un administrador ve las celdas agregadas que ya están publicadas en su subárbol, con el umbral k = 5 de la Fase 3 y su supresión complementaria.</p>
+      </div>
+    </div>
+
+    <div class="layout">
+      <div class="card">
+        <h3>Esquema del umbral k = 5</h3>
+        <div style="margin-top:14px">
+          <div class="bench">
+            <span class="bench-label">Cohorte 1<small>un solo socio</small></span>
+            <div class="bench-track"><div class="bench-fill hollow" style="width:12%"></div></div>
+            <span class="bench-val" style="color:var(--muted)">suprimida</span>
+          </div>
+          <div class="bench">
+            <span class="bench-label">Cohorte 2</span>
+            <div class="bench-track"><div class="bench-fill hollow" style="width:25%"></div></div>
+            <span class="bench-val" style="color:var(--muted)">suprimida</span>
+          </div>
+          <div class="bench">
+            <span class="bench-label">Cohorte 3</span>
+            <div class="bench-track"><div class="bench-fill hollow" style="width:37%"></div></div>
+            <span class="bench-val" style="color:var(--muted)">suprimida</span>
+          </div>
+          <div class="bench">
+            <span class="bench-label">Cohorte 4</span>
+            <div class="bench-track"><div class="bench-fill hollow" style="width:50%"></div></div>
+            <span class="bench-val" style="color:var(--muted)">suprimida</span>
+          </div>
+          <div class="bench">
+            <span class="bench-label">Cohorte 5<small>el umbral</small></span>
+            <div class="bench-track"><div class="bench-fill" style="width:62%"></div></div>
+            <span class="bench-val">publicada</span>
+          </div>
+          <div class="bench">
+            <span class="bench-label">Cohorte 6</span>
+            <div class="bench-track"><div class="bench-fill" style="width:75%"></div></div>
+            <span class="bench-val">publicada</span>
+          </div>
+          <div class="bench">
+            <span class="bench-label">Cohorte 7</span>
+            <div class="bench-track"><div class="bench-fill" style="width:87%"></div></div>
+            <span class="bench-val">publicada</span>
+          </div>
+        </div>
+        <p class="muted" style="margin-top:14px">
+          Esquema de la regla, con cohortes de ejemplo para explicar el corte: no
+          son datos de una red concreta. Por debajo de cinco, la celda no se
+          publica entera; a partir de cinco, sí.
+        </p>
+      </div>
+
+      <div class="card">
+        <h3>Cuánta gente gestiona cada rol</h3>
+        <div style="margin-top:14px">
+          <div class="bench">
+            <span class="bench-label">Titular<small>7 socios gestionables</small></span>
+            <div class="bench-track"><div class="bench-fill" style="width:100%"></div></div>
+            <span class="bench-val">7</span>
+          </div>
+          <div class="bench">
+            <span class="bench-label">Administrador ADM<small>4 socios gestionables</small></span>
+            <div class="bench-track"><div class="bench-fill" style="width:57%"></div></div>
+            <span class="bench-val">4</span>
+          </div>
+          <div class="bench">
+            <span class="bench-label">Admin. anidado ADM2<small>1 socio gestionable</small></span>
+            <div class="bench-track"><div class="bench-fill" style="width:14%"></div></div>
+            <span class="bench-val">1</span>
+          </div>
+          <div class="bench">
+            <span class="bench-label">Socio sin cargo PLANO<small>ninguno</small></span>
+            <div class="bench-track"><div class="bench-fill hollow" style="width:2%"></div></div>
+            <span class="bench-val" style="color:var(--muted)">0</span>
+          </div>
+        </div>
+        <p class="muted" style="margin-top:14px">
+          Datos del escenario verificado. El poder de gestión se reparte sin
+          duplicarse: la suma de ADM y ADM2 no supera lo que el titular puede
+          gestionar por su cuenta.
+        </p>
+      </div>
+    </div>
+
+    <div class="note" style="margin-top:22px">
+      <h3>Lo que las métricas no cambian</h3>
+      <p style="margin:6px 0 0">
+        El umbral k = 5 y la supresión complementaria de la Fase 3 siguen
+        aplicándose sin excepciones: si queda una única celda oculta, también se
+        oculta el total. El administrador de grupo no publica nada —el recálculo
+        sigue siendo del titular—, solo lee lo ya publicado. Y lo que no llega al
+        umbral se ve como un guion con el motivo, nunca como un cero.
+      </p>
+    </div>
+  </section>
+
+  <section>
+    <div class="sec-head">
+      <div class="ic">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>
+      </div>
+      <div>
+        <h2>Lo que esta fase deja y lo que no</h2>
+      </div>
+    </div>
+
+    <div class="layout-even">
+      <div class="card">
+        <h3>Resuelto</h3>
+        <ul class="rules" style="margin-top:10px">
+          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg><span>Un tercer rol con alcance jerárquico, registrado en el nodo de socio y concedido solo por el titular.</span></li>
+          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg><span>Alta, activación, desactivación, retiro y asignación de equipo dentro del propio subárbol.</span></li>
+          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg><span>Cortes sobre tocar socios de fuera, mover o adoptar, conceder el cargo, leer carteras ajenas y publicar métricas.</span></li>
+          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg><span>Las decisiones de permiso repartidas en tres capas, con PostgreSQL como autoridad final.</span></li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <h3>Fuera de alcance (y por qué)</h3>
+        <ul class="rules" style="margin-top:10px">
+          <li class="off">
+            <svg class="off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>
+            <span><strong>Empaquetado y despliegue.</strong> La aplicación sigue sin empaquetar ni desplegar: esta fase es el modelo de permisos, no el empaquetado de la app.</span>
+          </li>
+          <li class="off">
+            <svg class="off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>
+            <span><strong>El recálculo de métricas.</strong> Sigue siendo el titular quien recalcula; el administrador no escribe ni publica celdas.</span>
+          </li>
+          <li class="off">
+            <svg class="off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>
+            <span><strong>Delegación de cargo.</strong> No existe pasar el cargo de administrador a otro: solo el titular concede y quita.</span>
+          </li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <footer>
+    <p>
+      NEXUS NETWORK CRM · Fase 4 · Administrador de grupo. Los valores de
+      alcance y gestión proceden de una sonda real contra el servidor sobre un
+      escenario de 8 nodos.
+    </p>
+  </footer>
+
+</div>
+
+<script>
+(function () {
+  var ROLES = {
+    titular: {
+      title: 'Titular',
+      tag: 'Titular de la red: dueño de los 8 nodos',
+      scope: 'toda la red (8 nodos)',
+      manages: 'los 7 restantes (todos menos el)',
+      no: 'ninguno',
+      scopeNodes: ['titular', 'adm', 'p1', 'p11', 'p2', 'adm2', 'p21', 'plano'],
+      managedNodes: ['adm', 'p1', 'p11', 'p2', 'adm2', 'p21', 'plano']
+    },
+    adm: {
+      title: 'Administrador (ADM)',
+      tag: 'Cargo de administrador de grupo en el nodo ADM',
+      scope: '{ADM, ADM2, P1, P11, P2}',
+      manages: '{ADM2, P1, P11, P2}',
+      no: 'P21 (depende del administrador anidado ADM2), ni PLANO',
+      scopeNodes: ['adm', 'adm2', 'p1', 'p11', 'p2'],
+      managedNodes: ['adm2', 'p1', 'p11', 'p2']
+    },
+    adm2: {
+      title: 'Administrador anidado (ADM2)',
+      tag: 'Administrador de grupo que cuelga de un socio (P2) del subárbol de ADM',
+      scope: '{ADM2, P21}',
+      manages: '{P21}',
+      no: 'el resto de la red',
+      scopeNodes: ['adm2', 'p21'],
+      managedNodes: ['p21']
+    },
+    plano: {
+      title: 'Socio sin cargo (PLANO)',
+      tag: 'Nodo de socio sin marca de administrador',
+      scope: '{}',
+      manages: '{}',
+      no: 'toda la red',
+      scopeNodes: [],
+      managedNodes: []
+    }
+  };
+
+  var buttons = Array.prototype.slice.call(document.querySelectorAll('.rolebar button'));
+  var nodes = Array.prototype.slice.call(document.querySelectorAll('#arbol .node'));
+  var edges = Array.prototype.slice.call(document.querySelectorAll('#arbol .edge'));
+  var elTitle = document.getElementById('roleTitle');
+  var elTag = document.getElementById('roleTag');
+  var elScope = document.getElementById('roleScope');
+  var elManages = document.getElementById('roleManages');
+  var elNo = document.getElementById('roleNo');
+  var current = 'adm';
+
+  function inList(list, id) {
+    return list.indexOf(id) !== -1;
+  }
+
+  function paint() {
+    var role = ROLES[current];
+    nodes.forEach(function (node) {
+      var id = node.getAttribute('data-node');
+      node.classList.remove('in-scope', 'managed', 'out');
+      if (inList(role.managedNodes, id)) {
+        node.classList.add('managed');
+      } else if (inList(role.scopeNodes, id)) {
+        node.classList.add('in-scope');
+      } else {
+        node.classList.add('out');
+      }
+    });
+    edges.forEach(function (edge) {
+      var from = edge.getAttribute('data-from');
+      var to = edge.getAttribute('data-to');
+      var active = (inList(role.managedNodes, from) && inList(role.scopeNodes, to)) ||
+                   (inList(role.scopeNodes, from) && inList(role.scopeNodes, to));
+      edge.classList.toggle('on', active);
+    });
+    elTitle.textContent = role.title;
+    elTag.textContent = role.tag;
+    elScope.textContent = role.scope;
+    elManages.textContent = role.manages;
+    elNo.textContent = role.no;
+    buttons.forEach(function (button) {
+      button.setAttribute('aria-pressed', button.getAttribute('data-role') === current ? 'true' : 'false');
+    });
+  }
+
+  function select(role) {
+    if (ROLES[role]) {
+      current = role;
+      paint();
+    }
+  }
+
+  buttons.forEach(function (button) {
+    button.addEventListener('click', function () {
+      select(button.getAttribute('data-role'));
+    });
+  });
+
+  nodes.forEach(function (node) {
+    var role = node.getAttribute('data-role');
+    if (!role) { return; }
+    node.classList.add('clickable');
+    node.addEventListener('click', function () {
+      select(role);
+    });
+    node.addEventListener('keydown', function (event) {
+      if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault();
+        select(role);
+      }
+    });
+    node.setAttribute('tabindex', '0');
+    node.setAttribute('role', 'button');
+    node.setAttribute('aria-label', 'Seleccionar ' + role);
+  });
+
+  paint();
+})();
+</script>
+</body>
+</html>

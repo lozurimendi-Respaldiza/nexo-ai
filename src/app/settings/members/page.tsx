@@ -4,6 +4,12 @@ import { redirect } from "next/navigation";
 import { getNetworkContext, toScope } from "@/lib/network/context";
 import { verticalLabel } from "@/lib/network/verticals";
 import {
+  describeAdminScope,
+  GROUP_ADMIN_LABEL,
+  partnerAuthority,
+  resolveAdminScope,
+} from "@/lib/domain/network-admin";
+import {
   listNetworkMetrics,
   listPartnerInvitations,
   listPartners,
@@ -13,6 +19,7 @@ import {
 } from "@/lib/network/repository";
 import { InvitePartnerForm } from "@/app/settings/members/invite-member-form";
 import {
+  changePartnerAdminRoleAction,
   changePartnerStatusAction,
   removePartnerAction,
 } from "@/app/settings/members/actions";
@@ -34,17 +41,20 @@ export default async function MembersSettingsPage({
 }) {
   const context = await getNetworkContext();
 
-  if (!context.isNetworkOwner) {
+  // Entran el titular de la red y los administradores de grupo. Cada uno con
+  // su alcance: el servidor solo les deja tocar lo que les toca.
+  if (!context.canManagePartners) {
     redirect("/dashboard?error=forbidden");
   }
 
   const params = await searchParams;
   const scope = toScope(context);
 
-  // Las celdas de metricas las calcula el servidor: aqui solo se le pide que
-  // las recalcule. El umbral k = 5 por vertical y la supresion complementaria
-  // se aplican alli, no en el navegador.
-  await refreshNetworkMetrics(scope);
+  // El recalculo de las celdas es tarea del titular: la RPC solo le admite a
+  // el. El administrador ve las celdas ya publicadas, con el umbral k = 5.
+  if (context.isNetworkOwner) {
+    await refreshNetworkMetrics(scope);
+  }
 
   const [partners, teams, metrics, suppressions] = await Promise.all([
     listPartners(scope),
@@ -52,6 +62,19 @@ export default async function MembersSettingsPage({
     listNetworkMetrics(scope),
     listSuppressions(scope),
   ]);
+
+  // Alcance de administracion. El dominio espeja la regla del servidor: sirve
+  // para no mostrar botones que la base de datos va a rechazar.
+  const adminScope = resolveAdminScope(
+    partners.map((partner) => ({
+      id: partner.id,
+      sponsorId: partner.sponsorId,
+      isGroupAdmin: partner.isGroupAdmin,
+      status: partner.status,
+    })),
+    context.partnerId,
+    context.isNetworkOwner,
+  );
 
   // Orden de lectura: primero el total del grupo, despues sus verticales.
   const sortedMetrics = [...metrics].sort((a, b) => {
@@ -68,6 +91,13 @@ export default async function MembersSettingsPage({
   let emailByPartnerId = new Map<string, string>();
   const invitations = await listPartnerInvitations(scope);
 
+  // El administrador solo ve el correo de los socios que gestiona. Los que
+  // lleva otro administrador aparecen en la estructura, sin sus datos.
+  const visibleEmails = partners.filter((partner) => {
+    if (partner.isOwn) return true;
+    return partnerAuthority(adminScope, partner.id, context.partnerId) === "managed";
+  });
+
   try {
     const admin = await getSupabaseAdminClient();
     const { data: usersData, error: usersError } =
@@ -80,20 +110,18 @@ export default async function MembersSettingsPage({
     );
 
     emailByPartnerId = new Map(
-      partners
-        .filter((partner) => !partner.isOwn)
-        .map((partner) => {
-          const invitation = invitations.find(
-            (item) => item.partnerId === partner.id,
-          );
-          return [
-            partner.id,
-            invitation?.email ??
-              (partner.authUserId
-                ? emailByUserId.get(partner.authUserId) ?? ""
-                : ""),
-          ] as const;
-        }),
+      visibleEmails.map((partner) => {
+        const invitation = invitations.find(
+          (item) => item.partnerId === partner.id,
+        );
+        return [
+          partner.id,
+          invitation?.email ??
+            (partner.authUserId
+              ? emailByUserId.get(partner.authUserId) ?? ""
+              : ""),
+        ] as const;
+      }),
     );
   } catch {
     // Sin clave de servidor se muestran los socios sin correo: la estructura
@@ -126,8 +154,9 @@ export default async function MembersSettingsPage({
             </h1>
 
             <p className="nexo-muted mt-1 text-sm">
-              Estructura de socios, altas pendientes y métricas agregadas con
-              umbral de privacidad k = 5.
+              {context.isNetworkOwner
+                ? "Estructura de socios, altas pendientes y métricas agregadas con umbral de privacidad k = 5."
+                : "Administras tu grupo: das de alta, activas, retiras y asignas equipo a tus socios."}
             </p>
           </div>
 
@@ -175,6 +204,39 @@ export default async function MembersSettingsPage({
             className="text-lg font-semibold"
             style={{ color: "var(--ink)" }}
           >
+            {context.isNetworkOwner
+              ? "Tu alcance como titular"
+              : "Tu alcance como administrador"}
+          </h2>
+
+          <p className="nexo-muted mt-1 text-sm">
+            {describeAdminScope(adminScope, partners.length)}
+          </p>
+
+          {!context.isNetworkOwner && (
+            <p className="nexo-muted mt-2 text-xs">
+              Puedes gestionar a los socios de tu subárbol. No puedes tocar a
+              socios de otros grupos ni conceder el cargo de administrador: eso
+              es del titular de la red. Y sigues sin ver la cartera comercial de
+              nadie: los contactos y las oportunidades de un socio solo los ve
+              ese socio.
+            </p>
+          )}
+
+          {context.isNetworkOwner && (
+            <p className="nexo-muted mt-2 text-xs">
+              Puedes nombrar administradores de grupo. Cada administrador
+              gestiona su propio subárbol, sin ver la cartera de nadie y sin
+              poder delegar el cargo.
+            </p>
+          )}
+        </section>
+
+        <section className="nexo-card mt-6 rounded-xl p-5">
+          <h2
+            className="text-lg font-semibold"
+            style={{ color: "var(--ink)" }}
+          >
             Dar de alta a un socio
           </h2>
 
@@ -182,6 +244,8 @@ export default async function MembersSettingsPage({
             El correo queda autorizado en la red y se crea su nodo de socio
             pendiente de registro. Al registrarse, ese nodo pasa a activo y
             empieza a trabajar con su propia cartera.
+            {!context.isNetworkOwner &&
+              " El alta cuelga de tu propio nodo: no puedes dar de alta fuera de tu grupo."}
           </p>
 
           <InvitePartnerForm />
@@ -205,85 +269,139 @@ export default async function MembersSettingsPage({
             className="overflow-hidden rounded-xl border"
             style={{ borderColor: "var(--line)" }}
           >
-            {partners.map((partner) => (
-              <article
-                key={partner.id}
-                className="flex flex-col gap-3 border-b p-4 last:border-b-0 sm:flex-row sm:items-center sm:justify-between"
-                style={{
-                  borderColor: "var(--line)",
-                  backgroundColor: "var(--surface)",
-                }}
-              >
-                <div className="min-w-0">
-                  <p
-                    className="truncate font-medium"
-                    style={{ color: "var(--ink)" }}
-                  >
-                    {partner.displayName}
-                    {partner.isOwn ? " (tú)" : ""}
-                    {emailByPartnerId.get(partner.id)
-                      ? ` · ${emailByPartnerId.get(partner.id)}`
-                      : ""}
-                  </p>
+            {partners.map((partner) => {
+              const authority = partnerAuthority(
+                adminScope,
+                partner.id,
+                context.partnerId,
+              );
 
-                  <p className="nexo-muted mt-1 text-xs">
-                    {statusLabel[partner.status] ?? partner.status}
-                    {partner.teamName ? ` · ${partner.teamName}` : ""}
-                    {partner.joinedOn ? (
-                      <>
-                        {" · Alta: "}
-                        <LocalDate value={partner.joinedOn} />
-                      </>
-                    ) : null}
-                    {partner.isDescendant ? " · Socio patrocinado" : ""}
-                  </p>
-                </div>
+              return (
+                <article
+                  key={partner.id}
+                  className="flex flex-col gap-3 border-b p-4 last:border-b-0 sm:flex-row sm:items-center sm:justify-between"
+                  style={{
+                    borderColor: "var(--line)",
+                    backgroundColor: "var(--surface)",
+                  }}
+                >
+                  <div className="min-w-0">
+                    <p
+                      className="truncate font-medium"
+                      style={{ color: "var(--ink)" }}
+                    >
+                      {partner.displayName}
+                      {partner.isOwn ? " (tú)" : ""}
+                      {emailByPartnerId.get(partner.id)
+                        ? ` · ${emailByPartnerId.get(partner.id)}`
+                        : ""}
+                    </p>
 
-                {!partner.isOwn && (
-                  <div className="flex flex-wrap items-center gap-2">
-                    <form action={changePartnerStatusAction}>
-                      <input
-                        type="hidden"
-                        name="partner_id"
-                        value={partner.id}
-                      />
-                      <input
-                        type="hidden"
-                        name="status"
-                        value={partner.status === "active" ? "inactive" : "active"}
-                      />
-                      <button
-                        className="rounded-lg border px-3 py-2 text-xs"
+                    <p className="nexo-muted mt-1 text-xs">
+                      {statusLabel[partner.status] ?? partner.status}
+                      {partner.teamName ? ` · ${partner.teamName}` : ""}
+                      {partner.joinedOn ? (
+                        <>
+                          {" · Alta: "}
+                          <LocalDate value={partner.joinedOn} />
+                        </>
+                      ) : null}
+                      {partner.isDescendant ? " · Socio patrocinado" : ""}
+                    </p>
+
+                    {partner.isGroupAdmin && (
+                      <p
+                        className="mt-2 inline-flex items-center rounded-full px-2 py-0.5 text-xs"
                         style={{
-                          borderColor: "var(--line)",
-                          color: "var(--ink)",
-                          backgroundColor: "var(--surface)",
+                          color: "var(--accent)",
+                          backgroundColor: "var(--accent-soft)",
                         }}
                       >
-                        {partner.status === "active" ? "Desactivar" : "Activar"}
-                      </button>
-                    </form>
+                        {GROUP_ADMIN_LABEL}
+                      </p>
+                    )}
 
-                    <form action={removePartnerAction}>
-                      <input
-                        type="hidden"
-                        name="partner_id"
-                        value={partner.id}
-                      />
-                      <button
-                        className="rounded-lg border px-3 py-2 text-xs"
-                        style={{
-                          borderColor: "var(--danger)",
-                          color: "var(--danger)",
-                        }}
-                      >
-                        Retirar
-                      </button>
-                    </form>
+                    {authority === "none" && !partner.isOwn && (
+                      <p className="nexo-muted mt-1 text-xs">
+                        Lo gestiona otro administrador: puedes ver que existe,
+                        pero no actuar sobre él.
+                      </p>
+                    )}
                   </div>
-                )}
-              </article>
-            ))}
+
+                  {authority === "managed" && (
+                    <div className="flex flex-wrap items-center gap-2">
+                      {context.isNetworkOwner && (
+                        <form action={changePartnerAdminRoleAction}>
+                          <input
+                            type="hidden"
+                            name="partner_id"
+                            value={partner.id}
+                          />
+                          <input
+                            type="hidden"
+                            name="is_group_admin"
+                            value={partner.isGroupAdmin ? "0" : "1"}
+                          />
+                          <button
+                            className="rounded-lg border px-3 py-2 text-xs"
+                            style={{
+                              borderColor: "var(--line)",
+                              color: "var(--ink)",
+                              backgroundColor: "var(--surface)",
+                            }}
+                          >
+                            {partner.isGroupAdmin
+                              ? "Quitar administrador"
+                              : "Nombrar administrador"}
+                          </button>
+                        </form>
+                      )}
+
+                      <form action={changePartnerStatusAction}>
+                        <input
+                          type="hidden"
+                          name="partner_id"
+                          value={partner.id}
+                        />
+                        <input
+                          type="hidden"
+                          name="status"
+                          value={partner.status === "active" ? "inactive" : "active"}
+                        />
+                        <button
+                          className="rounded-lg border px-3 py-2 text-xs"
+                          style={{
+                            borderColor: "var(--line)",
+                            color: "var(--ink)",
+                            backgroundColor: "var(--surface)",
+                          }}
+                        >
+                          {partner.status === "active" ? "Desactivar" : "Activar"}
+                        </button>
+                      </form>
+
+                      <form action={removePartnerAction}>
+                        <input
+                          type="hidden"
+                          name="partner_id"
+                          value={partner.id}
+                        />
+                        <button
+                          className="rounded-lg border px-3 py-2 text-xs"
+                          style={{
+                            borderColor: "var(--danger)",
+                            color: "var(--danger)",
+                          }}
+                        >
+                          Retirar
+                        </button>
+                      </form>
+                    </div>
+                  )}
+                </article>
+              );
+            })}
 
             {!partners.length && (
               <p className="nexo-muted p-5 text-sm">
@@ -348,6 +466,14 @@ export default async function MembersSettingsPage({
             un vertical con menos de cinco socios se suprime entera, aunque el
             grupo entero sea grande.
           </p>
+
+          {!context.isNetworkOwner && (
+            <p className="nexo-muted mt-2 text-xs">
+              Ves las celdas de tu subárbol que el titular de la red ha
+              publicado. El recálculo lo hace el titular: las celdas son
+              agregados de la red, no de tu cartera.
+            </p>
+          )}
 
           <div
             className="mt-3 overflow-x-auto rounded-xl border"

@@ -128,7 +128,7 @@ export default async function OpportunitiesPage({
           </div>
         </header>
 
-        <AppNavigation role={navRole} />
+        <AppNavigation role={navRole} canManagePartners={context.canManagePartners} />
 
         {params.saved && (
           <p

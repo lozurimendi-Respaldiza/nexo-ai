@@ -120,7 +120,7 @@ export default async function ContactsPage({
           </div>
         </header>
 
-        <AppNavigation role={context.role} />
+        <AppNavigation role={context.role} canManagePartners={context.canManagePartners} />
 
         {params.created && (
           <p

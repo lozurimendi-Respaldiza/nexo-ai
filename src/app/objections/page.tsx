@@ -111,7 +111,7 @@ export default async function ObjectionsPage({
         </header>
 
         <div className="mt-6">
-          <AppNavigation role={context.role} />
+          <AppNavigation role={context.role} canManagePartners={context.canManagePartners} />
         </div>
 
         {params.error ? (

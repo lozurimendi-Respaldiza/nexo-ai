@@ -2,10 +2,17 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { getNetworkContext, toScope } from "@/lib/network/context";
+import { getNetworkContext, toScope, type NetworkContext } from "@/lib/network/context";
+import {
+  canManagePartner,
+  resolveAdminScope,
+  type AdminScope,
+} from "@/lib/domain/network-admin";
 import {
   invitePartner,
+  listPartners,
   removePartner,
+  setPartnerAdminStatus,
   setPartnerStatus,
 } from "@/lib/network/repository";
 import { getSupabaseAdminClient } from "@/lib/supabase/admin";
@@ -48,11 +55,38 @@ function getConfiguredAppOrigin(): string | null {
 }
 
 /**
+ * Alcance de administracion de quien esta actuando.
+ *
+ * Es la misma regla que aplica el servidor, calculada aqui para dar un
+ * mensaje claro en vez de un error generico de la base de datos.
+ */
+async function resolveAdminScopeFor(
+  context: NetworkContext,
+): Promise<{ scope: ReturnType<typeof toScope>; adminScope: AdminScope }> {
+  const scope = toScope(context);
+  const partners = await listPartners(scope);
+
+  const adminScope = resolveAdminScope(
+    partners.map((partner) => ({
+      id: partner.id,
+      sponsorId: partner.sponsorId,
+      isGroupAdmin: partner.isGroupAdmin,
+      status: partner.status,
+    })),
+    context.partnerId,
+    context.isNetworkOwner,
+  );
+
+  return { scope, adminScope };
+}
+
+/**
  * Alta de un socio en la red.
  *
  * El alta se hace en dos pasos:
  *   1. La RPC `invite_partner` autoriza el correo y crea el nodo de socio
- *      pendiente de registro. Es la base de datos la que decide.
+ *      pendiente de registro. Es la base de datos la que decide, y comprueba
+ *      que el patrocinio cuelgue del alcance de quien llama.
  *   2. Si hay clave de servidor, se genera un enlace privado de registro para
  *      enviárselo a la persona. Si no la hay, el socio puede registrarse por
  *      su cuenta con el correo autorizado.
@@ -63,10 +97,10 @@ export async function invitePartnerAction(
 ): Promise<InviteActionState> {
   const context = await getNetworkContext();
 
-  if (!context.isNetworkOwner) {
+  if (!context.canManagePartners) {
     return {
       status: "error",
-      message: "Solo el titular de la red puede dar de alta socios.",
+      message: "Solo el titular de la red o un administrador de grupo puede dar de alta socios.",
     };
   }
 
@@ -90,6 +124,12 @@ export async function invitePartnerAction(
     return {
       status: "error",
       message: "Ese correo ya tiene un nodo de socio en esta red.",
+    };
+  }
+  if (result === "not_authorized") {
+    return {
+      status: "error",
+      message: "No puedes dar de alta socios fuera de tu grupo.",
     };
   }
   if (result !== "created") {
@@ -154,8 +194,8 @@ export async function invitePartnerAction(
 export async function removePartnerAction(formData: FormData) {
   const context = await getNetworkContext();
 
-  if (!context.isNetworkOwner) {
-    go({ error: "Solo el titular de la red puede retirar socios." });
+  if (!context.canManagePartners) {
+    go({ error: "Solo el titular de la red o un administrador de grupo puede retirar socios." });
   }
 
   const partnerId = String(formData.get("partner_id") ?? "");
@@ -164,7 +204,11 @@ export async function removePartnerAction(formData: FormData) {
     go({ error: "No puedes darte de baja a ti mismo desde esta pantalla." });
   }
 
-  const scope = toScope(context);
+  const { scope, adminScope } = await resolveAdminScopeFor(context);
+  if (!canManagePartner(adminScope, partnerId)) {
+    go({ error: "Ese socio no está en tu alcance: lo lleva otro administrador." });
+  }
+
   const removed = await removePartner(scope, partnerId);
   if (!removed) go({ error: "No se pudo dar de baja el socio." });
 
@@ -176,8 +220,8 @@ export async function removePartnerAction(formData: FormData) {
 export async function changePartnerStatusAction(formData: FormData) {
   const context = await getNetworkContext();
 
-  if (!context.isNetworkOwner) {
-    go({ error: "Solo el titular de la red puede cambiar el estado de un socio." });
+  if (!context.canManagePartners) {
+    go({ error: "Solo el titular de la red o un administrador de grupo puede cambiar el estado de un socio." });
   }
 
   const partnerId = String(formData.get("partner_id") ?? "");
@@ -187,10 +231,46 @@ export async function changePartnerStatusAction(formData: FormData) {
     go({ error: "El estado seleccionado no es válido." });
   }
 
-  const scope = toScope(context);
+  const { scope, adminScope } = await resolveAdminScopeFor(context);
+  if (!canManagePartner(adminScope, partnerId)) {
+    go({ error: "Ese socio no está en tu alcance: lo lleva otro administrador." });
+  }
+
   const updated = await setPartnerStatus(scope, partnerId, status);
   if (!updated) go({ error: "No se pudo cambiar el estado del socio." });
 
   revalidatePath("/settings/members");
   go({ success: "Estado del socio actualizado." });
+}
+
+/**
+ * Concede o retira el cargo de administrador de grupo.
+ *
+ * Solo el titular de la red puede hacerlo: es el unico punto de confianza
+ * para delegar. La base de datos lo comprueba tambien.
+ */
+export async function changePartnerAdminRoleAction(formData: FormData) {
+  const context = await getNetworkContext();
+
+  if (!context.isNetworkOwner) {
+    go({ error: "Solo el titular de la red puede nombrar administradores de grupo." });
+  }
+
+  const partnerId = String(formData.get("partner_id") ?? "");
+  const isGroupAdmin = String(formData.get("is_group_admin") ?? "1") === "1";
+  if (!partnerId) go({ error: "No se ha indicado el socio." });
+  if (partnerId === context.partnerId) {
+    go({ error: "El titular de la red ya administra toda la red." });
+  }
+
+  const scope = toScope(context);
+  const updated = await setPartnerAdminStatus(scope, partnerId, isGroupAdmin);
+  if (!updated) go({ error: "No se pudo cambiar el cargo del socio." });
+
+  revalidatePath("/settings/members");
+  go({
+    success: isGroupAdmin
+      ? "El socio ya administra su grupo: da de alta, activa, desactiva y retira a los socios de su subárbol."
+      : "El socio ya no administra su grupo.",
+  });
 }

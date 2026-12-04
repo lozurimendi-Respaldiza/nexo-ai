@@ -7,6 +7,11 @@ import type { NetworkRole } from "@/lib/network/context";
 
 type AppNavigationProps = {
   role: NetworkRole;
+  /**
+   * `true` si el usuario administra socios: el titular de la red o un
+   * administrador de grupo.
+   */
+  canManagePartners?: boolean;
 };
 
 const links = [
@@ -21,12 +26,12 @@ const links = [
   { href: "/calendar", label: "Calendario" },
 ];
 
-export function AppNavigation({ role }: AppNavigationProps) {
+export function AppNavigation({ role, canManagePartners = false }: AppNavigationProps) {
   const pathname = usePathname();
 
   const visibleLinks = [
     ...links,
-    ...(role === "owner"
+    ...(role === "owner" || canManagePartners
       ? [{ href: "/settings/members", label: "Socios" }]
       : []),
     ...(role === "owner"

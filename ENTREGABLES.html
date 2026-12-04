@@ -160,6 +160,8 @@
       <a class="step" href="FASE-5-verticales.html"><span class="dot"></span>5 · Verticales</a>
       <span class="step-sep">→</span>
       <a class="step" href="FASE-6-metricas-verticales.html"><span class="dot"></span>6 · Métricas por vertical</a>
+      <span class="step-sep">→</span>
+      <a class="step" href="FASE-7-roles-admin.html"><span class="dot"></span>7 · Administrador de grupo</a>
     </div>
   </header>
 
@@ -169,7 +171,7 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16v16H4z"/><path d="M4 9h16M9 20V9"/></svg>
       </div>
       <div>
-        <h2>Los siete entregables</h2>
+        <h2>Los ocho entregables</h2>
         <p class="muted">Cada uno abre con su conclusión y termina con lo que queda pendiente.</p>
       </div>
     </div>
@@ -272,6 +274,21 @@
       </div>
       <a class="open" href="FASE-6-metricas-verticales.html">Abrir →</a>
     </div>
+
+    <div class="doc">
+      <div class="num">7<small>Roles</small></div>
+      <div>
+        <h3>Delegar sin regalar poder</h3>
+        <div class="file">FASE-7-roles-admin.html</div>
+        <p class="desc">El administrador de grupo: administra su propio subárbol y nada más. El alcance vive en la base de datos (RLS y trigger), la cartera privada sigue cerrada y el cargo solo lo concede el titular.</p>
+        <ul class="toc">
+          <li>El cargo en el nodo</li><li>Alcance de cada rol</li>
+          <li>Qué puede y qué no</li><li>Dónde se decide</li>
+          <li>Anidamiento</li><li>Métricas con k = 5</li><li>Lo que queda fuera</li>
+        </ul>
+      </div>
+      <a class="open" href="FASE-7-roles-admin.html">Abrir →</a>
+    </div>
   </section>
 
   <section>
@@ -281,7 +298,7 @@
       </div>
       <div>
         <h2>El hilo que los atraviesa</h2>
-        <p class="muted">Los siete entregables no cuentan siete historias: cuentan una, por partes.</p>
+        <p class="muted">Los ocho entregables no cuentan ocho historias: cuentan una, por partes.</p>
       </div>
     </div>
 
@@ -300,8 +317,8 @@
       <div class="card">
         <h3>Todo se comprobó contra el servidor real</h3>
         <ul>
-          <li><b>125 reglas en verde</b> — 28 de privacidad, 27 de capa de datos, 22 de Fase 1, 22 de Fase 2 y 26 de Fase 3, ejecutadas contra el proyecto B.</li>
-          <li><b>106 pruebas automáticas</b> — incluidas las de dominio, y el typecheck y el lint en cero.</li>
+          <li><b>166 reglas en verde</b> — 28 de privacidad, 27 de capa de datos, 22 de Fase 1, 22 de Fase 2, 26 de Fase 3 y 41 de Fase 4, ejecutadas contra el proyecto B.</li>
+          <li><b>127 pruebas automáticas</b> — incluidas las de dominio, y el typecheck y el lint en cero.</li>
           <li><b>Sin regresiones</b> — cada nueva fase vuelve a pasar las verificaciones anteriores, que no son compatibles entre sí y se ejecutan en serie.</li>
           <li><b>Los defectos se documentan</b> — cada fallo encontrado aparece en su entregable, con su causa y su arreglo. No hay ninguno escondido.</li>
         </ul>
@@ -316,7 +333,7 @@
   <footer>
     <p>
       NEXUS NETWORK CRM · Índice de entregables.
-      Los siete ficheros están en la raíz del repositorio y se abren con doble clic.
+      Los ocho ficheros están en la raíz del repositorio y se abren con doble clic.
     </p>
   </footer>
 </div>

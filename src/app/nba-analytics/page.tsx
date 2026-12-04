@@ -250,6 +250,7 @@ export default async function NbaAnalyticsPage({ searchParams }: { searchParams:
         <div className="mt-6">
           <AppNavigation
             role={context.role}
+            canManagePartners={context.canManagePartners}
           />
         </div>
 

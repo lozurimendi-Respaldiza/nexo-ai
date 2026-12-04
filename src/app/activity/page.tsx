@@ -109,6 +109,7 @@ export default async function ActivityHistoryPage({
         <div className="mt-6">
           <AppNavigation
             role={context.role}
+            canManagePartners={context.canManagePartners}
           />
         </div>
 

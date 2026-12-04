@@ -165,6 +165,8 @@ export type PartnerView = {
   isOwn: boolean;
   /** `true` si el nodo cuelga del usuario (socio patrocinado por el). */
   isDescendant: boolean;
+  /** `true` si el socio administra su propio subarbol. */
+  isGroupAdmin: boolean;
 };
 
 export type TeamView = {
@@ -1125,7 +1127,7 @@ export async function transitionNbaEvent(
 export async function listPartners(scope: NetworkScope): Promise<PartnerView[]> {
   const { data, error } = await scope.supabase
     .from("partners")
-    .select("id,auth_user_id,sponsor_id,team_id,display_name,status,joined_on")
+    .select("id,auth_user_id,sponsor_id,team_id,display_name,status,joined_on,is_group_admin")
     .eq("owner_id", scope.networkOwnerId)
     .is("deleted_at", null)
     .order("display_name", { ascending: true });
@@ -1155,6 +1157,7 @@ export async function listPartners(scope: NetworkScope): Promise<PartnerView[]> 
     joinedOn: partner.joined_on,
     isOwn: partner.id === scope.partnerId,
     isDescendant: descendants.includes(partner.id),
+    isGroupAdmin: partner.is_group_admin,
   }));
 }
 
@@ -1256,6 +1259,30 @@ export async function setPartnerStatus(
     .maybeSingle();
 
   if (error) throw new Error(`No se pudo cambiar el estado del socio: ${error.message}`);
+  return Boolean(data);
+}
+
+/**
+ * Concede o retira el cargo de administrador de grupo.
+ *
+ * Solo el titular de la red puede hacerlo: lo comprueban la RLS y el trigger
+ * de la base de datos, no esta funcion.
+ */
+export async function setPartnerAdminStatus(
+  scope: NetworkScope,
+  partnerId: string,
+  isGroupAdmin: boolean,
+): Promise<boolean> {
+  const { data, error } = await scope.supabase
+    .from("partners")
+    .update({ is_group_admin: isGroupAdmin, updated_at: new Date().toISOString() })
+    .eq("id", partnerId)
+    .eq("owner_id", scope.networkOwnerId)
+    .is("deleted_at", null)
+    .select("id")
+    .maybeSingle();
+
+  if (error) throw new Error(`No se pudo cambiar el cargo del socio: ${error.message}`);
   return Boolean(data);
 }
 

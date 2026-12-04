@@ -176,7 +176,7 @@ export default async function DashboardPage() {
           </div>
         </header>
 
-        <AppNavigation role={navRole} />
+        <AppNavigation role={navRole} canManagePartners={context.canManagePartners} />
 
         <section className="mt-8">
           <h2 className="text-lg font-semibold">Tu cartera en números</h2>

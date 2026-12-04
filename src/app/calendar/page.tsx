@@ -57,6 +57,7 @@ export default async function CalendarPage({
     <main className="nexo-page mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
       <AppNavigation
         role={context.role}
+        canManagePartners={context.canManagePartners}
       />
 
       <header className="mb-6">

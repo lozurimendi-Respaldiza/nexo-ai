@@ -70,6 +70,7 @@ export type Database = {
           id: string; owner_id: string; sponsor_id: string | null; auth_user_id: string | null;
           team_id: string | null; display_name: string; partner_code: string | null;
           status: string; joined_on: string | null; notes: string | null;
+          is_group_admin: boolean;
           created_at: string; updated_at: string;
           deleted_at: string | null; deleted_by: string | null; deletion_reason: string | null;
         },
@@ -77,13 +78,15 @@ export type Database = {
           id?: string; owner_id: string; sponsor_id?: string | null; auth_user_id?: string | null;
           team_id?: string | null; display_name: string; partner_code?: string | null;
           status?: string; joined_on?: string | null; notes?: string | null;
+          is_group_admin?: boolean;
           created_at?: string; updated_at?: string;
           deleted_at?: string | null; deleted_by?: string | null; deletion_reason?: string | null;
         },
         {
           sponsor_id?: string | null; auth_user_id?: string | null; team_id?: string | null;
           display_name?: string; partner_code?: string | null; status?: string;
-          joined_on?: string | null; notes?: string | null; updated_at?: string;
+          joined_on?: string | null; notes?: string | null; is_group_admin?: boolean;
+          updated_at?: string;
           deleted_at?: string | null; deleted_by?: string | null; deletion_reason?: string | null;
         },
         [
