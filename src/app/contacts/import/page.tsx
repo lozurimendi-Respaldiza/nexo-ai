@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { getNetworkContext } from "@/lib/network/context";
 import { ImportContactsClient } from "./import-contacts-client";
+import { APP_SHORT_NAME } from "@/lib/config/brand";
 
 export default async function ImportContactsPage() {
   await getNetworkContext();
@@ -18,7 +19,7 @@ export default async function ImportContactsPage() {
             className="text-xs font-semibold tracking-[0.25em]"
             style={{ color: "var(--accent)" }}
           >
-            NEXO AI
+            {APP_SHORT_NAME}
           </Link>
 
           <h1 className="mt-3 text-2xl font-semibold">

@@ -2,6 +2,7 @@
 
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { getPublicOriginWithFallback } from "@/lib/config/env";
 
 function fail(message: string): never {
   redirect(`/login?error=${encodeURIComponent(message)}`);
@@ -69,13 +70,17 @@ export async function signUpAction(formData: FormData) {
     fail("La contraseña debe tener al menos 8 caracteres.");
   }
 
+  // La URL de retorno del correo de confirmacion. Sin ella, Supabase no
+  // sabe a donde volver y el alta se queda a medias.
+  const origin = getPublicOriginWithFallback();
+
   const supabase = await createClient();
   const { error } = await supabase.auth.signUp({
     email,
     password,
     options: {
       data: { full_name: fullName },
-      emailRedirectTo: `${process.env.NEXT_PUBLIC_SITE_URL ?? ""}/auth/callback`,
+      ...(origin ? { emailRedirectTo: `${origin}/auth/callback` } : {}),
     },
   });
 

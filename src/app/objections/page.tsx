@@ -22,6 +22,7 @@ import {
   deleteObjectionAction,
   resolveObjectionAction,
 } from "./actions";
+import { APP_SHORT_NAME } from "@/lib/config/brand";
 
 export const dynamic = "force-dynamic";
 
@@ -88,7 +89,7 @@ export default async function ObjectionsPage({
               className="text-xs font-semibold tracking-[0.25em]"
               style={{ color: "var(--accent)" }}
             >
-              NEXO AI
+              {APP_SHORT_NAME}
             </Link>
             <p
               className="mt-4 text-xs font-semibold tracking-[0.2em]"

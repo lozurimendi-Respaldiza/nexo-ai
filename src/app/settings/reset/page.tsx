@@ -1,6 +1,7 @@
-﻿import Link from "next/link";
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getNetworkContext } from "@/lib/network/context";
+import { APP_SHORT_NAME } from "@/lib/config/brand";
 import { ResetPortfolioForm } from "./reset-workspace-form";
 
 type ResetPageProps = {
@@ -130,7 +131,7 @@ export default async function ResetPortfolioPage({
           </h2>
 
           <ul className="nexo-muted mt-4 list-disc space-y-2 pl-5 text-sm">
-            <li>Tu cuenta de usuario y acceso a NEXO AI.</li>
+            <li>Tu cuenta de usuario y acceso a {APP_SHORT_NAME}.</li>
             <li>Tu nodo de socio en la red.</li>
             <li>La estructura de socios, equipos y etapas.</li>
             <li>Las carteras de tus socios, que no son tuyas.</li>

@@ -57,6 +57,12 @@ drop table if exists public.audit_logs cascade;
 drop table if exists public.teams cascade;
 drop table if exists public.partners cascade;
 drop table if exists public.profiles cascade;
+-- El catalogo de ofertas tambien entra en el reinicio. Sin esta linea la
+-- tabla sobrevive al reset con la forma de una version anterior del
+-- catalogo, y la migracion que la completa se encuentra con una tabla que
+-- ya existe: `create table if not exists` no hace nada y las sentencias
+-- siguientes asumen una columna que nunca se anadio.
+drop table if exists public.vertical_offers cascade;
 
 -- ---------------------------------------------------------------------------
 -- 3. Retirar funciones y tipos del modelo anterior

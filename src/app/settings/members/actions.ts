@@ -16,6 +16,7 @@ import {
   setPartnerStatus,
 } from "@/lib/network/repository";
 import { getSupabaseAdminClient } from "@/lib/supabase/admin";
+import { getPublicOriginWithFallback } from "@/lib/config/env";
 
 export type InviteActionState = {
   status: "idle" | "success" | "error";
@@ -32,26 +33,6 @@ function go(params: { success?: string; error?: string }): never {
 
 function normalizeEmail(value: string) {
   return value.trim().toLowerCase();
-}
-
-function getConfiguredAppOrigin(): string | null {
-  const configuredUrl = process.env.APP_URL?.trim();
-  if (!configuredUrl) return null;
-
-  try {
-    const url = new URL(configuredUrl);
-    const isLocalhost =
-      url.hostname === "localhost" || url.hostname === "127.0.0.1";
-
-    if (url.protocol !== "https:" && !(url.protocol === "http:" && isLocalhost)) {
-      return null;
-    }
-    if (url.username || url.password) return null;
-
-    return url.origin;
-  } catch {
-    return null;
-  }
 }
 
 /**
@@ -154,7 +135,7 @@ export async function invitePartnerAction(
     };
   }
 
-  const appOrigin = getConfiguredAppOrigin();
+  const appOrigin = getPublicOriginWithFallback();
   if (!appOrigin) {
     return {
       status: "success",

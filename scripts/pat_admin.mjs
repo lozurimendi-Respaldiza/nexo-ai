@@ -24,7 +24,9 @@ function readLocalEnv(key) {
 }
 
 const PROJECT_REF =
-  process.env.SUPABASE_PROJECT_REF || readLocalEnv('SUPABASE_PROJECT_REF') || 'tzggnlbpyuqfrukbpwuk';
+  // El proyecto canonico es B (ilnmpnmynuffbakviaia). El proyecto A quedo
+  // archivado en legacy/ y responde 403.
+  process.env.SUPABASE_PROJECT_REF || readLocalEnv('SUPABASE_PROJECT_REF') || 'ilnmpnmynuffbakviaia';
 const API = 'https://api.supabase.com/v1';
 const MIGRATIONS_DIR = path.resolve(process.cwd(), 'supabase', 'migrations');
 

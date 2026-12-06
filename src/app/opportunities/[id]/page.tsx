@@ -20,6 +20,7 @@ import {
   missingRequiredSectorFields,
   sectorFieldLabels,
 } from "@/lib/network/sector-form";
+import { APP_SHORT_NAME } from "@/lib/config/brand";
 
 export const dynamic = "force-dynamic";
 
@@ -96,7 +97,7 @@ export default async function OpportunityDetailPage({
               className="text-xs font-semibold tracking-[0.25em]"
               style={{ color: "var(--accent)" }}
             >
-              NEXO AI
+              {APP_SHORT_NAME}
             </Link>
 
             <p

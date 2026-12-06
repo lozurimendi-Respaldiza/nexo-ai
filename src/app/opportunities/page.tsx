@@ -9,6 +9,7 @@ import {
   verticalLabel,
   type ServiceVertical,
 } from "@/lib/network/verticals";
+import { APP_SHORT_NAME } from "@/lib/config/brand";
 
 export const dynamic = "force-dynamic";
 
@@ -75,7 +76,7 @@ export default async function OpportunitiesPage({
               className="text-xs font-semibold tracking-[0.25em]"
               style={{ color: "var(--accent)" }}
             >
-              NEXO AI
+              {APP_SHORT_NAME}
             </Link>
 
             <p

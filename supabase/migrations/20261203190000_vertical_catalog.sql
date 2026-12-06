@@ -57,6 +57,45 @@ create table if not exists public.vertical_offers (
   constraint vertical_offers_code_unique unique (owner_id, service_vertical, code)
 );
 
+-- ---------------------------------------------------------------------------
+-- 1.bis La tabla, si ya existia, se COMPLETA
+--
+-- `create table if not exists` es un no-op cuando la tabla ya existe: no
+-- anade columnas ni constraints. Con una tabla previa que se quedo a medias,
+-- las siguientes sentencias (indice, unique, FK) fallarian con 42703 porque
+-- asumen una columna que el "create table" no ha anadido nunca.
+--
+-- Por eso el esquema se fija FUERA del "create table": con `add column if not
+-- exists` y `drop constraint if exists` + `add constraint`, esta migracion
+-- converge tanto sobre una base nueva como sobre una ya provisionada.
+-- ---------------------------------------------------------------------------
+alter table public.vertical_offers
+  add column if not exists service_vertical public.service_vertical;
+
+-- Las ofertas heredadas (sin vertical) se quedan en 'other': no se borra
+-- ninguna oferta, solo se les da un vertical coherente con el modelo.
+update public.vertical_offers
+  set service_vertical = 'other'
+  where service_vertical is null;
+
+alter table public.vertical_offers
+  alter column service_vertical set default 'other';
+
+alter table public.vertical_offers
+  alter column service_vertical set not null;
+
+alter table public.vertical_offers
+  drop constraint if exists vertical_offers_owner_id_id_unique;
+
+alter table public.vertical_offers
+  add constraint vertical_offers_owner_id_id_unique unique (owner_id, id);
+
+alter table public.vertical_offers
+  drop constraint if exists vertical_offers_code_unique;
+
+alter table public.vertical_offers
+  add constraint vertical_offers_code_unique unique (owner_id, service_vertical, code);
+
 comment on table public.vertical_offers is
   'Catalogo de ofertas por vertical. Configuracion de red: lo define el titular y lo ven sus socios. No contiene datos personales.';
 

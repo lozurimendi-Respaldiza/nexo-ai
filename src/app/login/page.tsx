@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { signInAction, signUpAction } from "./actions";
 import { ThemeSelector } from "@/components/theme-selector";
+import { APP_SHORT_NAME } from "@/lib/config/brand";
 
 type LoginPageProps = {
   searchParams: Promise<{ error?: string; message?: string }>;
@@ -26,7 +27,7 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
             className="text-sm font-semibold tracking-[0.25em]"
             style={{ color: "var(--accent)" }}
           >
-            NEXO AI
+            {APP_SHORT_NAME}
           </Link>
 
           <h1 className="mt-8 text-4xl font-semibold tracking-tight">
@@ -46,7 +47,7 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
             borderColor: "var(--line)",
           }}
         >
-          <h2 className="text-xl font-semibold">Acceso a NEXO AI</h2>
+          <h2 className="text-xl font-semibold">Acceso a {APP_SHORT_NAME}</h2>
 
           {params.error && (
             <p
@@ -116,17 +117,17 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
           <form action={signUpAction} className="space-y-3">
             <h3 className="text-sm font-medium">Crear cuenta</h3>
 
-            <label className="block text-sm" htmlFor="workspace-name" style={{ color: "var(--muted)" }}>
-              Nombre de empresa o espacio
+            <label className="block text-sm" htmlFor="signup-full-name" style={{ color: "var(--muted)" }}>
+              Nombre y apellidos
             </label>
             <input
-              id="workspace-name"
-              name="workspace_name"
+              id="signup-full-name"
+              name="full_name"
               type="text"
               minLength={2}
               maxLength={120}
               required
-              placeholder="Mi empresa"
+              placeholder="Nombre y apellidos"
               className="w-full rounded-lg border px-3 py-2.5 text-sm"
             />
 

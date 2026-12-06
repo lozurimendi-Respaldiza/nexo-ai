@@ -3,6 +3,7 @@ import { LocalDateTime } from "@/components/local-date-time";
 import Link from "next/link";
 import { getNetworkContext, toScope } from "@/lib/network/context";
 import { listActivities, type ActivityView } from "@/lib/network/repository";
+import { APP_SHORT_NAME } from "@/lib/config/brand";
 
 export const dynamic = "force-dynamic";
 
@@ -82,7 +83,7 @@ export default async function ActivityHistoryPage({
               className="text-xs font-semibold tracking-[0.25em]"
               style={{ color: "var(--accent)" }}
             >
-              NEXO AI
+              {APP_SHORT_NAME}
             </Link>
             <p
               className="mt-4 text-xs font-semibold tracking-[0.2em]"

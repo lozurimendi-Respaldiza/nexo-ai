@@ -1,4 +1,4 @@
-﻿node_modules
+node_modules
 .next
 out
 .env
@@ -19,3 +19,7 @@ __pycache__/
 
 # Supabase temporary config
 supabase/.temp/
+
+# Entornos de instalacion por cliente: contienen claves reales.
+# Se generan con scripts/provision_client.mjs y NUNCA se suben.
+installations/

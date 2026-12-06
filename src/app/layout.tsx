@@ -1,12 +1,12 @@
 
 import type { Metadata } from "next";
 import { ThemeProvider } from "@/components/theme-provider";
+import { APP_DESCRIPTION, APP_NAME } from "@/lib/config/brand";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "NEXO AI | Gestión inteligente de oportunidades",
-  description:
-    "Organiza oportunidades comerciales y decide cuál es la siguiente mejor acción.",
+  title: `${APP_NAME} | Gestión inteligente de oportunidades`,
+  description: APP_DESCRIPTION,
 };
 
 export default function RootLayout({

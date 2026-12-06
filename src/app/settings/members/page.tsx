@@ -24,6 +24,7 @@ import {
   removePartnerAction,
 } from "@/app/settings/members/actions";
 import { getSupabaseAdminClient } from "@/lib/supabase/admin";
+import { APP_SHORT_NAME } from "@/lib/config/brand";
 
 type SearchParams = Promise<{ success?: string; error?: string }>;
 
@@ -143,7 +144,7 @@ export default async function MembersSettingsPage({
               className="text-xs font-semibold tracking-[0.25em]"
               style={{ color: "var(--accent)" }}
             >
-              NEXO AI
+              {APP_SHORT_NAME}
             </Link>
 
             <h1

@@ -3,6 +3,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { setInitialPasswordAction } from "@/app/auth/set-password/actions";
+import { APP_SHORT_NAME } from "@/lib/config/brand";
 
 type SearchParams = Promise<{ error?: string }>;
 
@@ -29,7 +30,7 @@ export default async function SetInitialPasswordPage({
           className="text-xs font-semibold tracking-[0.25em]"
           style={{ color: "var(--accent)" }}
         >
-          NEXO AI
+          {APP_SHORT_NAME}
         </Link>
 
         <h1

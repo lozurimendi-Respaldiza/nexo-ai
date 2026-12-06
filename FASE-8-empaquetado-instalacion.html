@@ -1,0 +1,523 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>NEXUS NETWORK CRM · Fase 5 · Empaquetado, instalación y despliegue</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display&family=Outfit:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+<style>
+  :root{
+    --bg:#f7f5f0;
+    --card:#ffffff;
+    --line:#e9e3d6;
+    --line-soft:#f1ece1;
+    --primary:#2f6f5e;
+    --primary-soft:rgba(47,111,94,.08);
+    --primary-mid:rgba(47,111,94,.20);
+    --ink:#14171e;
+    --body:#3a4256;
+    --muted:#7c7a72;
+    --faint:#c9c4b8;
+    --radius:16px;
+  }
+  *{box-sizing:border-box;}
+  html,body{margin:0;padding:0;}
+  body{
+    background:var(--bg);
+    color:var(--body);
+    font-family:'Outfit',system-ui,sans-serif;
+    font-size:16px;
+    line-height:1.6;
+    -webkit-font-smoothing:antialiased;
+  }
+  .wrap{max-width:1080px;margin:0 auto;padding:56px 24px 96px;}
+  h1,h2,h3{font-family:'DM Serif Display',Georgia,serif;font-weight:400;color:var(--ink);letter-spacing:-.005em;}
+  h1{font-size:clamp(30px,4.6vw,46px);line-height:1.12;margin:0 0 14px;}
+  h2{font-size:clamp(22px,2.8vw,29px);line-height:1.2;margin:0 0 6px;}
+  h3{font-size:18px;margin:0 0 4px;}
+  p{margin:0 0 12px;}
+  .lede{font-size:18px;max-width:66ch;margin-bottom:10px;}
+  .muted{color:var(--muted);font-size:14px;}
+  code,.mono{font-family:'JetBrains Mono',monospace;}
+  .kicker{
+    font-family:'JetBrains Mono',monospace;font-size:12px;letter-spacing:.14em;
+    text-transform:uppercase;color:var(--primary);margin-bottom:14px;
+  }
+  .hero{border-bottom:1px solid var(--line);padding-bottom:40px;margin-bottom:52px;}
+  .verdict{
+    display:inline-flex;align-items:center;gap:10px;
+    background:var(--primary-soft);color:var(--primary);
+    border:1px solid var(--primary-mid);
+    border-radius:999px;padding:7px 16px;font-size:14px;font-weight:500;margin-bottom:22px;
+  }
+  .verdict svg{width:16px;height:16px;}
+  section{margin-bottom:60px;}
+  .sec-head{display:flex;align-items:flex-start;gap:14px;margin-bottom:24px;}
+  .sec-head .ic{
+    flex:0 0 auto;width:34px;height:34px;border-radius:9px;
+    background:var(--primary-soft);color:var(--primary);
+    display:flex;align-items:center;justify-content:center;margin-top:2px;
+  }
+  .sec-head .ic svg{width:18px;height:18px;}
+  .card{
+    background:var(--card);border:1px solid var(--line);border-radius:var(--radius);
+    padding:26px;box-shadow:0 2px 8px rgba(0,0,0,.04);
+  }
+
+  /* --- fila de cifras --- */
+  .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:26px;}
+  @media(max-width:760px){.stats{grid-template-columns:repeat(2,1fr);}}
+  .stat{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px 16px;}
+  .stat .n{font-family:'DM Serif Display',serif;font-size:32px;color:var(--primary);line-height:1;}
+  .stat .l{font-size:13px;color:var(--muted);margin-top:6px;}
+
+  /* --- tuberia de instalacion --- */
+  .pipe{display:grid;grid-template-columns:1fr 26px 1fr 26px 1fr 26px 1fr 26px 1fr;align-items:stretch;gap:0;}
+  @media(max-width:980px){
+    .pipe{grid-template-columns:1fr;}
+    .pipe .arrow{display:none;}
+  }
+  .pipe .node{
+    background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px 16px;
+    display:flex;flex-direction:column;gap:8px;
+  }
+  .pipe .node .step{
+    font-family:'JetBrains Mono',monospace;font-size:11px;letter-spacing:.12em;
+    color:var(--primary);text-transform:uppercase;
+  }
+  .pipe .node .t{font-family:'Outfit',sans-serif;font-weight:600;font-size:15px;color:var(--ink);line-height:1.25;}
+  .pipe .node .d{font-size:13.5px;color:var(--muted);line-height:1.45;}
+  .pipe .node .cmd{
+    font-family:'JetBrains Mono',monospace;font-size:11.5px;color:var(--primary);
+    background:var(--primary-soft);border-radius:6px;padding:5px 8px;word-break:break-all;
+  }
+  .pipe .arrow{display:flex;align-items:center;justify-content:center;color:var(--faint);}
+  .pipe .arrow svg{width:18px;height:18px;}
+
+  /* --- diagrama de aislamiento --- */
+  .lanes{display:grid;grid-template-columns:1fr 1fr;gap:18px;}
+  @media(max-width:860px){.lanes{grid-template-columns:1fr;}}
+  .lane{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:20px;}
+  .lane .who{font-family:'DM Serif Display',serif;font-size:21px;color:var(--ink);margin-bottom:4px;}
+  .lane .stack{display:flex;flex-direction:column;gap:8px;margin-top:16px;}
+  .box{
+    border:1px solid var(--line);border-radius:10px;padding:11px 13px;background:var(--line-soft);
+    font-size:13.5px;color:var(--body);
+  }
+  .box b{color:var(--ink);font-weight:600;}
+  .box.db{background:var(--primary-soft);border-color:var(--primary-mid);color:var(--primary);}
+  .box.db b{color:var(--primary);}
+  .box .tag{font-family:'JetBrains Mono',monospace;font-size:11px;color:var(--muted);display:block;}
+  .cut{
+    display:flex;align-items:center;gap:10px;margin-top:14px;padding:11px 13px;
+    border:1px dashed var(--faint);border-radius:10px;font-size:13.5px;color:var(--muted);
+  }
+  .cut svg{width:16px;height:16px;flex:0 0 auto;color:var(--faint);}
+
+  /* --- barras comparativas --- */
+  .bench{display:grid;grid-template-columns:190px 1fr 78px;gap:12px;align-items:center;padding:7px 0;}
+  .bench-track{height:16px;background:var(--line-soft);border-radius:6px;overflow:hidden;}
+  .bench-fill{height:100%;background:var(--primary);border-radius:6px;}
+  .bench-fill.faint{background:var(--faint);}
+  .bench-val{font-family:'JetBrains Mono',monospace;font-size:13px;color:var(--ink);text-align:right;}
+  .bench-label{font-size:14.5px;color:var(--ink);}
+  .bench-label small{display:block;color:var(--muted);font-size:12.5px;}
+
+  /* --- comparacion antes / despues --- */
+  .split{display:grid;grid-template-columns:1fr 1fr;gap:18px;align-items:start;}
+  @media(max-width:860px){.split{grid-template-columns:1fr;}}
+  .panel{border:1px solid var(--line);border-radius:14px;background:var(--card);overflow:hidden;}
+  .panel .hd{
+    padding:13px 18px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:9px;
+    font-family:'JetBrains Mono',monospace;font-size:11.5px;letter-spacing:.1em;text-transform:uppercase;
+  }
+  .panel .hd svg{width:15px;height:15px;}
+  .panel.bad .hd{color:var(--muted);background:var(--line-soft);}
+  .panel.good .hd{color:var(--primary);background:var(--primary-soft);}
+  .panel ul{list-style:none;margin:0;padding:6px 18px 14px;}
+  .panel li{display:flex;gap:10px;padding:9px 0;border-bottom:1px dashed var(--line);font-size:14.5px;}
+  .panel li:last-child{border-bottom:0;}
+  .panel li svg{width:16px;height:16px;flex:0 0 auto;margin-top:4px;}
+  .panel .x{color:var(--faint);}
+  .panel .ok{color:var(--primary);}
+  .panel .mono{font-family:'JetBrains Mono',monospace;font-size:13px;}
+
+  /* --- linea de tiempo --- */
+  .timeline{list-style:none;padding:0;margin:0;position:relative;}
+  .timeline::before{content:"";position:absolute;left:8px;top:6px;bottom:6px;width:2px;background:var(--primary);opacity:.35;}
+  .timeline li{position:relative;padding:0 0 22px 32px;}
+  .timeline li::before{content:"";position:absolute;left:2px;top:4px;width:14px;height:14px;border-radius:50%;background:white;border:2px solid var(--primary);}
+  .timeline li strong{display:block;color:var(--ink);font-weight:600;font-size:15px;}
+  .timeline li p{margin:2px 0 0;font-size:14px;color:var(--body);}
+  .timeline li .tag{
+    display:inline-block;font-family:'JetBrains Mono',monospace;font-size:11px;
+    color:var(--primary);background:var(--primary-soft);border:1px solid var(--primary-mid);
+    border-radius:999px;padding:2px 9px;margin-bottom:5px;
+  }
+
+  /* --- tabla --- */
+  table{width:100%;border-collapse:collapse;font-size:14.5px;}
+  th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line-soft);vertical-align:top;}
+  th{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);font-weight:600;}
+  tbody tr:last-child td{border-bottom:0;}
+  td.mono{font-size:13.5px;}
+  .row-hl td{background:var(--primary-soft);}
+
+  /* --- clave-valor --- */
+  .kv{display:grid;grid-template-columns:230px 1fr;row-gap:0;column-gap:16px;margin:0;}
+  @media(max-width:720px){.kv{grid-template-columns:1fr;}}
+  .kv dt{color:var(--muted);border-bottom:1px dashed var(--line);padding:9px 0;}
+  .kv dd{margin:0;border-bottom:1px dashed var(--line);padding:9px 0;font-size:14.5px;color:var(--ink);font-family:'JetBrains Mono',monospace;font-size:13.5px;}
+
+  .note{
+    background:var(--primary-soft);border:1px solid var(--primary-mid);
+    border-radius:14px;padding:18px 20px;font-size:14.5px;
+  }
+  .note h3{color:var(--primary);font-size:15.5px;}
+  .note--plain{background:var(--card);border:1px solid var(--line);}
+  .note--plain h3{color:var(--ink);}
+
+  .pill{
+    display:inline-block;font-family:'JetBrains Mono',monospace;font-size:12px;
+    border-radius:999px;padding:3px 10px;border:1px solid var(--primary-mid);
+    background:var(--primary-soft);color:var(--primary);margin:0 6px 6px 0;
+  }
+  .pill.mute{border-color:var(--line);background:var(--line-soft);color:var(--muted);}
+
+  footer{
+    border-top:1px solid var(--line);padding-top:26px;margin-top:8px;
+    font-size:13.5px;color:var(--muted);
+    display:flex;flex-wrap:wrap;gap:10px 26px;align-items:center;
+  }
+  footer .sep{color:var(--faint);}
+  footer a{color:var(--primary);text-decoration:none;border-bottom:1px solid var(--primary-mid);}
+  footer a:hover{border-bottom-color:var(--primary);}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header class="hero">
+    <p class="kicker">Nexus Network CRM · Fase 5</p>
+    <div class="verdict">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+      Paquete vendible · listo para instalar en un cliente
+    </div>
+    <h1>Empaquetado, instalación y despliegue</h1>
+    <p class="lede">El producto ya funcionaba, pero no era entregable: faltaba
+    el camino reproducible para levantar la base de datos de un cliente, el
+    empaquetado para hosting y una comprobación que dijera si una instalación
+    está completa. Eso es lo que cierra esta fase.</p>
+    <p class="muted">Decisiones cerradas con el usuario: hosting gestionado en Vercel,
+    una base de datos física por cliente, marca unificada en un único fichero y
+    un primer hito de paquete vendible, todavía sin cliente real.</p>
+  </header>
+
+  <section>
+    <div class="stats">
+      <div class="stat"><div class="n">27</div><div class="l">rutas compiladas</div></div>
+      <div class="stat"><div class="n">159</div><div class="l">pruebas en verde</div></div>
+      <div class="stat"><div class="n">13</div><div class="l">migraciones idempotentes</div></div>
+      <div class="stat"><div class="n">15/15</div><div class="l">comprobaciones de instalación</div></div>
+    </div>
+
+    <div class="sec-head">
+      <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v4M12 17v4M3 12h4M17 12h4"/><circle cx="12" cy="12" r="4"/></svg></div>
+      <div>
+        <h2>Del repositorio a la instalación</h2>
+        <p class="muted" style="margin:0;">Cinco pasos, un comando. El resto es configuración en el panel de Vercel.</p>
+      </div>
+    </div>
+
+    <div class="pipe">
+      <div class="node">
+        <span class="step">Paso 1</span>
+        <span class="t">Un comando</span>
+        <span class="d">Crea la base de datos del cliente y aplica el esquema.</span>
+        <code class="cmd">node scripts/provision_client.mjs --name "Comercial Norte"</code>
+      </div>
+      <div class="arrow"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg></div>
+      <div class="node">
+        <span class="step">Paso 2</span>
+        <span class="t">Proyecto propio</span>
+        <span class="d">Supabase dedicado para ese cliente. Aislamiento físico, no lógico.</span>
+      </div>
+      <div class="arrow"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg></div>
+      <div class="node">
+        <span class="step">Paso 3</span>
+        <span class="t">Fichero de entorno</span>
+        <span class="d">Las cinco variables que Vercel necesita, ya rellenadas.</span>
+        <code class="cmd">installations/comercial-norte.env</code>
+      </div>
+      <div class="arrow"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg></div>
+      <div class="node">
+        <span class="step">Paso 4</span>
+        <span class="t">Publicación</span>
+        <span class="d">Compilación reproducible y cabeceras de seguridad ya en la configuración.</span>
+      </div>
+      <div class="arrow"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg></div>
+      <div class="node">
+        <span class="step">Paso 5</span>
+        <span class="t">Verificación</span>
+        <span class="d">Solo lectura. Si sale 15/15 en verde, se entrega al cliente.</span>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="sec-head">
+      <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 21V9"/></svg></div>
+      <div>
+        <h2>El aislamiento es físico</h2>
+        <p class="muted" style="margin:0;">No es multi-tenant con filtros: son bases de datos separadas. Un fallo de aislamiento de un cliente no puede tocar los datos de otro.</p>
+      </div>
+    </div>
+
+    <div class="lanes">
+      <div class="lane">
+        <div class="who">Comercial Norte</div>
+        <div class="muted">Una red comercial, una instalación</div>
+        <div class="stack">
+          <div class="box"><b>Despliegue Vercel</b><span class="tag">crm.comercialnorte.com</span></div>
+          <div class="box db"><b>Proyecto Supabase propio</b><span class="tag">proyecto-a · 17 tablas · RLS</span></div>
+        </div>
+        <div class="cut">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v20M2 12h20"/></svg>
+          Ninguna consulta cruza a la base del otro cliente
+        </div>
+      </div>
+      <div class="lane">
+        <div class="who">Seguros Atlánticos</div>
+        <div class="muted">Otra red, otra instalación</div>
+        <div class="stack">
+          <div class="box"><b>Despliegue Vercel</b><span class="tag">crm.segurosatlanticos.com</span></div>
+          <div class="box db"><b>Proyecto Supabase propio</b><span class="tag">proyecto-b · 17 tablas · RLS</span></div>
+        </div>
+        <div class="cut">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v20M2 12h20"/></svg>
+          Se puede entregar, auditar o destruir por separado
+        </div>
+      </div>
+    </div>
+
+    <div class="note" style="margin-top:18px;">
+      <h3>Qué compra este modelo</h3>
+      <p style="margin:0;">La separación entre clientes no depende de que una condición en una función de PostgreSQL esté bien escrita. Es una frontera física. El precio es que cada instalación necesita su proyecto: por eso el provisionamiento tenía que ser un comando, no una guía de veinte pasos.</p>
+    </div>
+  </section>
+
+  <section>
+    <div class="sec-head">
+      <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m3 17 6-6 4 4 8-8"/><path d="M14 7h7v7"/></svg></div>
+      <div>
+        <h2>Marca y entorno: un solo origen</h2>
+        <p class="muted" style="margin:0;">Antes el nombre de la aplicación estaba escrito a mano en 21 ficheros y cada pantalla leía <code>process.env</code> por su cuenta.</p>
+      </div>
+    </div>
+
+    <div class="card" style="margin-bottom:18px;">
+      <div class="bench">
+        <span class="bench-label">Ficheros con el nombre a mano<small>Antes: 21 pantallas y componentes</small></span>
+        <div class="bench-track"><div class="bench-fill faint" style="width:100%"></div></div>
+        <span class="bench-val">21</span>
+      </div>
+      <div class="bench">
+        <span class="bench-label">Ficheros con el nombre a mano<small>Ahora: un solo origen, el resto lo importa</small></span>
+        <div class="bench-track"><div class="bench-fill" style="width:5%"></div></div>
+        <span class="bench-val">1</span>
+      </div>
+      <div class="bench">
+        <span class="bench-label">Lecturas de <code>process.env</code> fuera de la configuración<small>Sin origen único, una instalación mal configurada fallaba en silencio</small></span>
+        <div class="bench-track"><div class="bench-fill" style="width:100%"></div></div>
+        <span class="bench-val">0</span>
+      </div>
+    </div>
+
+    <div class="split">
+      <div class="card">
+        <h3 style="margin-bottom:12px;">Las cinco variables de una instalación</h3>
+        <dl class="kv">
+          <dt>NEXT_PUBLIC_SUPABASE_URL</dt><dd>proyecto del cliente</dd>
+          <dt>NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY</dt><dd>clave pública</dd>
+          <dt>SUPABASE_SECRET_KEY</dt><dd>clave de servidor, sin prefijo</dd>
+          <dt>APP_URL</dt><dd>dominio de la instalación</dd>
+          <dt>NEXT_PUBLIC_APP_*</dt><dd>marca, opcional</dd>
+        </dl>
+      </div>
+      <div class="note note--plain">
+        <h3>Dos detalles que no son negociables</h3>
+        <p><b>La clave de servidor no lleva <code>NEXT_PUBLIC_</code>.</b> Con ese prefijo acabaría dentro del JavaScript del navegador y sería pública. La plantilla de <code>installations/</code> ya viene así, y la suite comprueba que nadie lo cambia.</p>
+        <p style="margin:0;"><b><code>installations/</code> está en <code>.gitignore</code>.</b> Contiene claves reales: se guardan en el gestor de secretos del cliente, nunca en el repositorio.</p>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="sec-head">
+      <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z"/><path d="M12 9v4M12 17h.01"/></svg></div>
+      <div>
+        <h2>El incidente que cambió la regla</h2>
+        <p class="muted" style="margin:0;">La Fase 2 estaba rota en el servidor y nada lo decía. El historial de migraciones afirmaba que las trece estaban aplicadas; el esquema no.</p>
+      </div>
+    </div>
+
+    <div class="split" style="margin-bottom:22px;">
+      <div class="panel bad">
+        <div class="hd">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 9v4M12 17h.01"/><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/></svg>
+          Lo que decía el historial
+        </div>
+        <ul>
+          <li><svg class="x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg><span><span class="mono">13 migraciones aplicadas</span></span></li>
+          <li><svg class="x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg><span>Sincronizado con el repositorio</span></li>
+          <li><svg class="x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg><span>Ninguna advertencia</span></li>
+        </ul>
+      </div>
+      <div class="panel bad">
+        <div class="hd">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 9v4M12 17h.01"/><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/></svg>
+          Lo que había en el esquema
+        </div>
+        <ul>
+          <li><svg class="x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg><span><span class="mono">vertical_offers.service_vertical</span> no existía</span></li>
+          <li><svg class="x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg><span><span class="mono">leads.sector_data</span>, <span class="mono">leads.offer_id</span> y las dos claves foráneas compuestas, ausentes</span></li>
+          <li><svg class="x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg><span>Las migraciones 19, 20 y 21 nunca se aplicaron de verdad</span></li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="card" style="margin-bottom:18px;">
+      <h3 style="margin-bottom:12px;">La causa raíz: una tabla que sobrevivía al reinicio</h3>
+      <p style="font-size:14.5px;">El reset <code class="mono">20261203090000_reset_proyecto_b.sql</code> no borraba <code class="mono">public.vertical_offers</code> de su lista de <code class="mono">drop table</code>. La tabla vieja sobrevivía a cada reinicio, y el <code class="mono">create table if not exists</code> de la migración 19 quedaba como un no-op silencioso: nunca añadía la columna. Encima, el historial se reescribía a ciegas desde los ficheros, así que declaraba aplicado lo que no estaba.</p>
+      <p style="font-size:14.5px;margin:0;"><b>La regla que salió de ahí:</b> el historial de migraciones no es la fuente de verdad; <b>el esquema real sí</b>. El provisionador y el verificador trabajan contra PostgreSQL, no contra una tabla de bookkeeping.</p>
+    </div>
+
+    <ol class="timeline">
+      <li>
+        <span class="tag">migración 19</span>
+        <strong>La tabla, si ya existía, se completa</strong>
+        <p>Bloque <code class="mono">1.bis</code>: <code class="mono">add column if not exists</code>, backfill, valor por defecto, <code class="mono">not null</code> y reconstrucción de los <code class="mono">unique</code>. La migración ya no depende de que la tabla no exista.</p>
+      </li>
+      <li>
+        <span class="tag">migración 09</span>
+        <strong>El reset borra el catálogo</strong>
+        <p>Con un comentario que explica por qué, para que nadie lo quite al tocar el fichero.</p>
+      </li>
+      <li>
+        <span class="tag">provisionador</span>
+        <strong>Se comprueba el esquema, no el historial</strong>
+        <p>Se aplican solo las migraciones pendientes. El reset se omite solo en proyectos ya provisionados, y si el esquema queda incompleto se re-aplican las migraciones implicadas.</p>
+      </li>
+      <li>
+        <span class="tag">verificador</span>
+        <strong>Una sección que mira los once objetos de verdad</strong>
+        <p>Columnas, claves foráneas, índices, políticas y triggers comprobados uno a uno en <code class="mono">information_schema</code> y <code class="mono">pg_constraint</code>. Es la sección que habría detectado el incidente.</p>
+      </li>
+    </ol>
+  </section>
+
+  <section>
+    <div class="sec-head">
+      <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><path d="m9 11 3 3L22 4"/></svg></div>
+      <div>
+        <h2>Qué comprueba la verificación de una instalación</h2>
+        <p class="muted" style="margin:0;">Solo lectura: no modifica nada. Quince comprobaciones en cinco secciones, todas obligatorias antes de entregar al cliente.</p>
+      </div>
+    </div>
+
+    <div class="card" style="padding:8px 22px;">
+      <div class="bench">
+        <span class="bench-label">1 · Variables de entorno<small>Las cinco definidas y <code class="mono">APP_URL</code> utilizable</small></span>
+        <div class="bench-track"><div class="bench-fill" style="width:100%"></div></div>
+        <span class="bench-val">6</span>
+      </div>
+      <div class="bench">
+        <span class="bench-label">2 · Base de datos<small>El proyecto del cliente responde</small></span>
+        <div class="bench-track"><div class="bench-fill" style="width:17%"></div></div>
+        <span class="bench-val">1</span>
+      </div>
+      <div class="bench">
+        <span class="bench-label">3 · Migraciones<small>Las trece aplicadas, sin huérfanas, y el esquema real con sus once objetos</small></span>
+        <div class="bench-track"><div class="bench-fill" style="width:67%"></div></div>
+        <span class="bench-val">4</span>
+      </div>
+      <div class="bench">
+        <span class="bench-label">4 · Privacidad<small>RLS activa, funciones de aislamiento, umbral k = 5, columna de administrador</small></span>
+        <div class="bench-track"><div class="bench-fill" style="width:67%"></div></div>
+        <span class="bench-val">4</span>
+      </div>
+      <div class="bench">
+        <span class="bench-label">5 · Endpoint de salud<small><code class="mono">/api/health</code> responde 200. Se omite con <code class="mono">--skip-http</code> antes de publicar</small></span>
+        <div class="bench-track"><div class="bench-fill faint" style="width:17%"></div></div>
+        <span class="bench-val">0*</span>
+      </div>
+    </div>
+
+    <div class="note note--plain" style="margin-top:18px;">
+      <h3>El endpoint de salud no puede tocar la base de datos</h3>
+      <p style="margin:0;">Un endpoint que se puede llamar cada pocos segundos no puede escribir nada: si escribiera, sería un vector de escritura pública. Consulta en solo lectura, responde 503 cuando hay un bloqueo y nunca devuelve credenciales. La suite crítica lo comprueba buscando cualquier operación de escritura en el fichero.</p>
+    </div>
+  </section>
+
+  <section>
+    <div class="sec-head">
+      <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></div>
+      <div>
+        <h2>Lo que esta fase deja y lo que no</h2>
+        <p class="muted" style="margin:0;">Lo que se puede decir con certeza y lo que sigue pendiente, sin adornos.</p>
+      </div>
+    </div>
+
+    <div class="split">
+      <div class="panel good">
+        <div class="hd">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+          Entregado y verificado
+        </div>
+        <ul>
+          <li><svg class="ok" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg><span>Empaquetado de despliegue con <code class="mono">vercel.json</code>, cabeceras de seguridad y versiones fijadas</span></li>
+          <li><svg class="ok" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg><span>Marca y entorno con origen único, y el duplicado de URL pública eliminado</span></li>
+          <li><svg class="ok" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg><span>Provisionamiento en un comando, idempotente y con el esquema real como fuente de verdad</span></li>
+          <li><svg class="ok" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg><span>Verificador de instalación en cinco secciones, en verde sobre el proyecto de desarrollo</span></li>
+          <li><svg class="ok" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg><span>Guía de instalación por cliente y suite crítica de 32 comprobaciones del paquete</span></li>
+          <li><svg class="ok" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg><span>Las cuatro fases de producto siguen en verde después de los cambios</span></li>
+        </ul>
+      </div>
+      <div class="panel bad">
+        <div class="hd">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/></svg>
+          Pendiente, con su motivo
+        </div>
+        <ul>
+          <li><svg class="x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 8v4M12 16h.01"/><circle cx="12" cy="12" r="10"/></svg><span><b>El despliegue público real.</b> En esta máquina no están instalados ni Docker ni la CLI de Vercel. El empaquetado está verificado con <code class="mono">npm run build</code> y con la ruta documentada, pero el primer despliegue se hace desde la cuenta de Vercel.</span></li>
+          <li><svg class="x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 8v4M12 16h.01"/><circle cx="12" cy="12" r="10"/></svg><span><b>Marca blanca completa.</b> Solo el nombre, el nombre corto y el lema son configurables. Logos y colores por cliente quedan fuera.</span></li>
+          <li><svg class="x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 8v4M12 16h.01"/><circle cx="12" cy="12" r="10"/></svg><span><b>Un cliente piloto.</b> El hito de esta fase es el paquete vendible, no una instalación en producción.</span></li>
+          <li><svg class="x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 8v4M12 16h.01"/><circle cx="12" cy="12" r="10"/></svg><span><b>Pagos.</b> Fuera de alcance por decisión de producto, no por falta de tiempo.</span></li>
+        </ul>
+      </div>
+    </div>
+
+    <div style="margin-top:18px;">
+      <span class="pill">typecheck · 0 errores</span>
+      <span class="pill">lint · 0 avisos</span>
+      <span class="pill">test · 159 en verde</span>
+      <span class="pill">build · 27 rutas</span>
+      <span class="pill mute">instalación · 15/15</span>
+      <span class="pill mute">privacidad · 28</span>
+      <span class="pill mute">fases 1–4 · 111</span>
+    </div>
+  </section>
+
+  <footer>
+    <span>NEXUS NETWORK CRM</span>
+    <span class="sep">·</span>
+    <span>Fase 5 · Empaquetado, instalación y despliegue</span>
+    <span class="sep">·</span>
+    <span>Documentación: <a href="docs/INSTALACION-CLIENTE.md">docs/INSTALACION-CLIENTE.md</a></span>
+  </footer>
+
+</div>
+</body>
+</html>

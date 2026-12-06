@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { createNetworkAction } from "./actions";
+import { APP_SHORT_NAME } from "@/lib/config/brand";
 
 type Props = { searchParams: Promise<{ error?: string }> };
 
@@ -32,7 +33,7 @@ export default async function OnboardingPage({ searchParams }: Props) {
           className="text-xs font-semibold tracking-[0.25em]"
           style={{ color: "var(--accent)" }}
         >
-          NEXO AI
+          {APP_SHORT_NAME}
         </p>
         <h1
           className="mt-5 text-2xl font-semibold"

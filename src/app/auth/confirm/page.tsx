@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { confirmInvitationAction } from "@/app/auth/confirm/actions";
+import { APP_SHORT_NAME } from "@/lib/config/brand";
 
 type SearchParams = Promise<{
   token_hash?: string;
@@ -24,7 +25,7 @@ export default async function ConfirmInvitationPage({
           className="text-xs font-semibold tracking-[0.25em]"
           style={{ color: "var(--accent)" }}
         >
-          NEXO AI
+          {APP_SHORT_NAME}
         </Link>
 
         <h1

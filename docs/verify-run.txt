@@ -1,4 +1,4 @@
-﻿PASA  sesiones reales abiertas (titular, socio A, socio B)
+PASA  sesiones reales abiertas (titular, socio A, socio B)
 PASA  el socio A puede crear un lead en su cartera  -> HTTP 201
 PASA  el socio B puede crear un lead en su cartera  -> HTTP 201
 PASA  el titular puede crear un lead en su cartera  -> HTTP 201

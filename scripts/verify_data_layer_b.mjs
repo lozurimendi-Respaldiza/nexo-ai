@@ -1,4 +1,4 @@
-﻿// ===========================================================================
+// ===========================================================================
 // NEXUS NETWORK CRM · Verificacion de la capa de datos en el servidor real
 //
 // Ejecuta las MISMAS consultas que usa la aplicacion (el repositorio) contra
@@ -280,8 +280,15 @@ async function ensureScenario() {
     );
   `);
 
+  // La etapa debe ser del MISMO vertical que el lead: la base de datos lo
+  // exige con la FK compuesta (owner_id, stage_id, service_vertical). Sin
+  // filtrar por vertical, la primera etapa por posicion puede ser de otra
+  // vertical y el alta se rechaza.
   const stages = await sql(
-    `select id, position from public.pipeline_stages where owner_id = '${ownerId}' order by position`,
+    `select id, position from public.pipeline_stages
+      where owner_id = '${ownerId}'
+        and service_vertical = 'other'::public.service_vertical
+      order by position`,
   );
   const firstStage = stages?.[0]?.id;
 

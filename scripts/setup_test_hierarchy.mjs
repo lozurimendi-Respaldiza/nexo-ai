@@ -12,7 +12,9 @@
 import { readFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
 
-const PROJECT_REF = process.env.SUPABASE_PROJECT_REF || 'tzggnlbpyuqfrukbpwuk';
+// El proyecto canonico es B (ilnmpnmynuffbakviaia). El proyecto A quedo
+// archivado en legacy/ y responde 403: no se vuelve a apuntar por defecto.
+const PROJECT_REF = process.env.SUPABASE_PROJECT_REF || 'ilnmpnmynuffbakviaia';
 const API = 'https://api.supabase.com/v1';
 
 const USERS = [

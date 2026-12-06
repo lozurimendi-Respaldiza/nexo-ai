@@ -4,13 +4,15 @@ CRM SaaS multvertical para gestión comercial: servicios esenciales (energía,
 seguros, seguridad) y redes de distribución / venta directa, sobre un núcleo
 común preparado para multitenancy desde el origen.
 
-Fase actual: **Fase 2 — verticales**. El núcleo CRM (Fase 1) está cerrado y
-verificado en el servidor; sobre él se ha añadido la capa de dominio de los
-sectores y el catálogo de ofertas por vertical.
+Fase actual: **Fase 5 — empaquetado y despliegue**. Las cuatro fases de
+producto están cerradas y verificadas contra el servidor; sobre ellas se ha
+añadido la parte que convierte el repositorio en un producto entregable:
+instalación reproducible por cliente, configuración centralizada y verificación
+automática. La guía completa está en `docs/INSTALACION-CLIENTE.md`.
 
 ## Requisitos
 
-- Node.js LTS (verificado con v25.6.1)
+- Node.js LTS `>= 20.9.0` (verificado con v25.6.1)
 - npm (verificado con 11.9.0)
 - Un proyecto Supabase con las credenciales en `.env.local`
 
@@ -28,8 +30,8 @@ Abrir http://localhost:3000.
 ```bash
 npm run typecheck   # tsc --noEmit
 npm run lint        # eslint .  (0 errores, 0 avisos)
-npm run test        # vitest run  (126 pruebas, incluidas las críticas en vivo)
-npm run build       # next build (25 rutas)
+npm run test        # vitest run  (159 pruebas, incluidas las críticas en vivo)
+npm run build       # next build (27 rutas)
 python scripts/check_migrations.py          # verificación estática del SQL
 python scripts/selftest_check_migrations.py  # autocomprobación del verificador
 node scripts/verify_privacy_b.mjs           # privacidad en el servidor (28 reglas)
@@ -38,6 +40,7 @@ node scripts/verify_fase1_b.mjs             # cierre de la Fase 1 en el servidor
 node scripts/verify_fase2_b.mjs             # verticales y catálogo en el servidor (22 reglas)
 node scripts/verify_fase3_b.mjs             # métricas por vertical en el servidor (26 reglas)
 node scripts/verify_fase4_b.mjs             # administrador de grupo en el servidor (41 reglas)
+node scripts/verify_installation.mjs         # instalación completa (15 reglas, solo lectura)
 ```
 
 Las verificaciones de Node deben quedar en verde antes de dar por cerrada una
@@ -59,13 +62,18 @@ Copia `.env.example` a `.env.local` y rellénalo:
 
 | Variable | Uso |
 | --- | --- |
-| `NEXT_PUBLIC_SUPABASE_URL` | URL del proyecto Supabase |
+| `NEXT_PUBLIC_SUPABASE_URL` | URL del proyecto Supabase del cliente |
 | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Clave pública (anon) |
-| `SUPABASE_SECRET_KEY_PROJECT_B` | Clave de servidor del proyecto B, solo en el servidor |
-| `SUPABASE_SECRET_KEY` | Clave de servidor alternativa (se acepta si el servidor la valida) |
+| `SUPABASE_SECRET_KEY` | Clave de servidor, **solo en el servidor**, sin prefijo `NEXT_PUBLIC_` |
+| `SUPABASE_SECRET_KEY_PROJECT_B` | Clave de servidor alternativa (se acepta si el servidor la valida) |
 | `SUPABASE_PAT` | Token de administración, solo para scripts de verificación |
 | `SUPABASE_PROJECT_REF` | Referencia del proyecto Supabase activo |
-| `APP_URL` | URL pública de la aplicación |
+| `APP_URL` | URL pública de la aplicación (canónica) |
+| `NEXT_PUBLIC_APP_*` | Identidad del cliente: nombre, nombre corto, lema, versión, correo de soporte |
+
+Los nombres y la validación viven en un único sitio: `src/lib/config/env.ts`.
+La marca, en `src/lib/config/brand.ts`. Ninguna otra parte del código escribe
+el nombre de la aplicación ni la URL pública.
 
 La clave de servidor se **resuelve en tiempo de ejecución**:
 `src/lib/supabase/server-key.ts` prueba las candidatas y usa la primera que el
@@ -78,11 +86,14 @@ imprime en logs ni se expone al cliente.
 ```
 src/app/                  Rutas (App Router)
 src/components/           Componentes reutilizables
+src/lib/config/           Marca y entorno: origen único de nombre y de URL pública
 src/lib/domain/           Reglas de negocio puras y sus pruebas
 src/lib/network/          Contexto de red y repositorio de datos (única vía de acceso)
 src/lib/supabase/         Cliente, servidor y tipos de la base de datos
 supabase/migrations/      Historial versionado del esquema
-scripts/                  Verificadores estáticos y verificaciones en vivo
+scripts/                  Provisionamiento, verificaciones estáticas y en vivo
+vercel.json               Configuración de despliegue (Vercel)
+installations/            Ficheros de entorno por cliente — NUNCA se suben
 legacy/                   Material retirado, excluido de typecheck y lint
 docs/                     Documentación técnica
 ```
@@ -404,13 +415,137 @@ umbral k = 5 de la Fase 3 y su supresión complementaria.
 
 - No hay delegación de cargo entre administradores.
 - El recálculo de métricas sigue siendo del titular, no del administrador.
-- No se ha tocado el empaquetado ni el despliegue de la aplicación (Fase 5).
+- El empaquetado y el despliegue de la aplicación son la Fase 5 (ver más
+  abajo), no forman parte de esta fase.
 
 Verificación en vivo: `node scripts/verify_fase4_b.mjs` (41 reglas contra el
 servidor real: el modelo en la base de datos, los cuatro alcances por rol, lo
 que el administrador sí puede hacer, las seis cosas que no puede hacer, el
 socio sin cargo, la lectura de celdas agregadas, el ciclo de vida del cargo y
 la traza de auditoría).
+
+## Fase 5: empaquetado, instalación y despliegue
+
+Hasta aquí el producto estaba construido y verificado, pero no era entregable:
+faltaban el empaquetado para hosting, el camino reproducible para instalar la
+base de datos de un cliente y una comprobación que dijera si una instalación
+está completa. Esta fase cierra eso, con un objetivo concreto: **que el
+repositorio sea un paquete vendible**, sin depender de que la persona que
+instala sepa lo que hay dentro.
+
+### Aislamiento físico: una base de datos por cliente
+
+Cada cliente tiene **su propio proyecto Supabase**. No es multi-tenant con
+filtros: es separación física. Un fallo de la capa de aislamiento de un cliente
+no puede afectar a los datos de otro, y una client's base de datos se puede
+entregar, auditar o destruir por separado.
+
+### La marca, en un único fichero
+
+`src/lib/config/brand.ts` es el único sitio donde vive el nombre de la
+aplicación. Antes el nombre estaba disperso por 20 páginas y tres
+componentes; cambiarlo era una operación de riesgo. Ahora:
+
+```ts
+export const APP_NAME = process.env.NEXT_PUBLIC_APP_NAME ?? 'NEXUS NETWORK CRM';
+export const APP_SHORT_NAME = process.env.NEXT_PUBLIC_APP_SHORT_NAME ?? 'NEXO AI';
+```
+
+Las 20 páginas y los 3 componentes que lo usan se corrigieron con
+`scripts/centralize_brand.py`, un script **conservador e idempotente** que
+sustituye literales por el símbolo y deja el resto intacto. La marca blanca
+completa (logos, colores por cliente) queda fuera de esta fase: el nombre ya
+es configurable, el resto no.
+
+Lo mismo con la URL pública: `src/lib/config/env.ts` es el origen único de las
+variables, de su validación y de la URL canónica (`APP_URL`). `NEXT_PUBLIC_SITE_URL`
+queda como respaldo heredado y ya no se documenta.
+
+### Empaquetado para Vercel
+
+- `vercel.json`: framework, `npm ci`, `npm run build`, región `fra1`,
+  `maxDuration` para la ruta de callback de autenticación, y cinco cabeceras
+  de seguridad (nosniff, DENY, Referrer-Policy, Permissions-Policy, HSTS).
+- `next.config.ts`: `poweredByHeader: false`, salida `standalone` y las mismas
+  cabeceras como defense in depth.
+- `package.json`: versiones **fijas** (no rangos) y `engines.node >= 20.9.0`.
+  Sin fijar versiones, dos instalaciones del mismo repositorio pueden
+  compilar distinto.
+- `src/app/api/health/route.ts`: endpoint de salud **sin efectos
+  secundarios**. Consulta en solo lectura y responde 503 si encuentra un
+  bloqueo. Es lo que permite comprobar una instalación desplegada sin tocar
+  sus datos.
+
+### Provisionamiento: un comando
+
+```powershell
+node scripts/provision_client.mjs --name "Comercial Norte" --region europe-west3
+```
+
+Crea el proyecto, aplica las migraciones, sincroniza el historial, obtiene
+las claves y escribe `installations/<slug>.env`. Detalle en
+`docs/INSTALACION-CLIENTE.md`.
+
+La regla que gobierna este script: **el historial de migraciones no es la
+fuente de verdad, el esquema real sí**. El provisionador comprueba objetos
+concretos en PostgreSQL (columnas, claves foráneas, índices, políticas,
+triggers) y aplica solo lo que falta. Es una decisión que salió de un
+incidente real, no de una preferencia.
+
+### El incidente que motivó esa regla
+
+En el proyecto de desarrollo, la Fase 2 estaba **rota en el servidor** sin que
+nada lo dijera: el historial afirmaba que las 13 migraciones estaban aplicadas,
+pero el esquema no tenía `vertical_offers.service_vertical`, ni
+`leads.sector_data`, ni las claves foráneas compuestas, ni la columna de
+vertical en las métricas.
+
+La causa raíz no era solo la migración: el reset
+(`20261203090000_reset_proyecto_b.sql`) **no borraba `public.vertical_offers`**
+de su lista de `drop table`. La tabla legacy sobrevivía a los reinicios, y el
+`create table if not exists` de la migración 19 quedaba como no-op: nunca
+añadía la columna. Encima, las migraciones 19, 20 y 21 nunca se habían
+aplicado de verdad en ese proyecto.
+
+Tres correcciones:
+
+1. `20261203190000_vertical_catalog.sql` tiene una sección **"1.bis La tabla,
+   si ya existía, se COMPLETA"**: `add column if not exists`, backfill,
+   `set default`, `set not null`, y reconstrucción de los `unique`. Es decir:
+   la migración ya no depende de que la tabla no exista.
+2. `20261203090000_reset_proyecto_b.sql` ahora sí la borra, con un comentario
+   que explica por qué.
+3. El provisionador omite el reset en proyectos ya provisionados, y re-aplica
+   solo las migraciones implicadas si detecta el esquema incompleto.
+
+La lección que se aplicó al resto: **una migración no puede depender del
+estado previo del que se supone que parte**. `create table if not exists` es
+una trampa: si la tabla existe, no hace nada, y el resto de la migración se
+salta en silencio.
+
+### Verificación de una instalación
+
+```powershell
+node scripts/verify_installation.mjs --url https://crm.cliente.com
+```
+
+Solo lectura, en cinco secciones: variables de entorno, base de datos,
+migraciones, garantías de privacidad y endpoint de salud. Incluye una
+sección **3.bis que comprueba el esquema real** (11 objetos concretos), que
+es la que habría detectado el incidente anterior. La instalación no se da por
+buena hasta que sale 15/15 en verde.
+
+### Lo que la Fase 5 no hace
+
+- **No hay despliegue público hecho**: en esta máquina no están instalados ni
+  Docker ni la CLI de Vercel. El empaquetado está verificado con
+  `npm run build` y con la ruta de despliegue documentada, pero el primer
+  despliegue real hay que hacerlo desde la cuenta de Vercel.
+- **No hay marca blanca completa**: solo el nombre, el nombre corto y el lema
+  son configurables.
+- **No hay un cliente piloto**: el primer hito es el paquete vendible, no una
+  instalación en producción.
+- **No hay pagos**: fuera de alcance por decisión de producto.
 
 ## Estado real
 
@@ -419,20 +554,38 @@ decisiones y riesgos.
 
 El esquema del modelo de red **está aplicado y verificado en el servidor**:
 13 migraciones versionadas en `supabase/migrations/`, aplicadas en el proyecto B
-y comprobadas contra PostgreSQL. El historial del proyecto
+y comprobadas contra PostgreSQL. La comprobación se hace contra el **esquema
+real**, no contra el historial: el verificador contrasta 11 objetos concretos
+en `information_schema` y `pg_constraint`. El historial del proyecto
 (`supabase_migrations.schema_migrations`) se mantiene sincronizado con los
-ficheros del repositorio mediante `node scripts/sync_migration_history.mjs`.
+ficheros del repositorio mediante `node scripts/sync_migration_history.mjs`,
+pero **no es la fuente de verdad**: el provisionador y el verificador trabajan
+sobre el esquema.
 
 La capa de datos de la aplicación **ya está migrada al modelo de red**: las
 pantallas de contactos, leads, tablero, dashboard, actividad, calendario, NBA,
 objeciones, plantillas, socios y onboarding leen y escriben a través del
 repositorio, y `NEXT_PUBLIC_*` apunta al proyecto B.
 
-Pendiente conocido: el **empaquetado de la aplicación** (instalación,
-despliegue y provisonamiento para un cliente final) sigue fuera de alcance, y
-es lo que queda para la Fase 5. La gestión de roles de administrador ya está
-hecha en la Fase 4. Queda fuera de alcance la supresión jerárquica completa
-entre grupos y el selector de oferta en el alta.
+El empaquetado **está hecho y verificado**: `vercel.json` y `next.config.ts`
+preparados, versiones fijadas, endpoint de salud de solo lectura,
+provisionamiento parametrizado por cliente, verificador de instalación y guía
+de instalación en `docs/INSTALACION-CLIENTE.md`. Lo que falta es el
+**despliegue público real**, que no se puede ejecutar desde esta máquina (no
+están instalados Docker ni la CLI de Vercel): hay que hacerlo desde la cuenta
+de Vercel con la ruta documentada.
+
+Queda fuera de alcance la supresión jerárquica completa entre grupos y el
+selector de oferta en el alta.
+
+### Riesgo abierto conocido
+
+`audit_logs` es de solo append y su clave foránea usa `on delete set null`,
+lo que choca con `private.deny_mutation`: mientras un usuario tenga
+auditoría registrada, no se puede eliminar su cuenta. En el entorno de
+desarrollo quedan cuentas de prueba (`v4-*@nexus-test.local`) que no se pueden
+borrar por este motivo. No afecta a la instalación de un cliente real, pero
+conviene tenerlo presente al depurar datos de prueba.
 
 ### Rotación de la clave de servidor
 
