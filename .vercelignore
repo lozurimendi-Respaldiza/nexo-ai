@@ -1,0 +1,60 @@
+# ===========================================================================
+# Que NO se sube al despliegue de Vercel.
+#
+# La CLI de Vercel sube el directorio de trabajo tal cual. Esta lista es la
+# frontera entre "lo que se compila" y "lo que se queda aqui". Tres motivos:
+#
+#   1. Secretos. .env.local e installations/ contienen claves reales. .gitignore
+#      no protege frente a la CLI de Vercel: eso solo protege el repositorio.
+#   2. Ruido. legacy/, los entregables .html, los CSV sueltos y las pruebas no
+#      hacen falta para compilar y ralentizan la subida.
+#   3. Ruido de build. Los tests no se ejecutan en Vercel y algunas herramientas
+#      los leen al compilar.
+#
+# Lo que SI se sube:
+#   src/  package.json  package-lock.json  next.config.ts  tsconfig.json
+#   postcss.config.mjs  vercel.json  next-env.d.ts
+#
+# Ojo: postcss.config.mjs NO se puede excluir. Tailwind entra por
+# @tailwindcss/postcss; sin ese fichero la compilacion sale sin estilos.
+# ===========================================================================
+
+# --- Secretos y material de instalacion -------------------------------
+.env.local
+.env.local.bak
+.env.*.local
+installations
+
+# --- Control de versiones ---------------------------------------------
+.git
+.github
+
+# --- Dependencias y artefactos de compilacion --------------------------
+node_modules
+.next
+out
+tsconfig.tsbuildinfo
+
+# --- Material retirado y de archivo ------------------------------------
+legacy
+database
+
+# --- SQL de la base de datos --------------------------------------------
+# No hace falta para compilar y supabase/.temp guarda datos de conexion del
+# proyecto de desarrollo.
+supabase
+
+# --- Pruebas y utilidades de desarrollo -------------------------------
+tests
+scripts
+vitest.config.mts
+eslint.config.mjs
+
+# --- Entregables y documentos de trabajo -------------------------------
+docs
+FASE-*.html
+ENTREGABLES.html
+*.md
+*.txt
+*.csv
+*.zip

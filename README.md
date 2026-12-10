@@ -7,8 +7,9 @@ común preparado para multitenancy desde el origen.
 Fase actual: **Fase 5 — empaquetado y despliegue**. Las cuatro fases de
 producto están cerradas y verificadas contra el servidor; sobre ellas se ha
 añadido la parte que convierte el repositorio en un producto entregable:
-instalación reproducible por cliente, configuración centralizada y verificación
-automática. La guía completa está en `docs/INSTALACION-CLIENTE.md`.
+instalación reproducible por cliente, configuración centralizada, publicación
+automatizada y verificación automática. La guía completa está en
+`docs/INSTALACION-CLIENTE.md`.
 
 ## Requisitos
 
@@ -30,7 +31,7 @@ Abrir http://localhost:3000.
 ```bash
 npm run typecheck   # tsc --noEmit
 npm run lint        # eslint .  (0 errores, 0 avisos)
-npm run test        # vitest run  (159 pruebas, incluidas las críticas en vivo)
+npm run test        # vitest run  (174 pruebas, incluidas las críticas en vivo)
 npm run build       # next build (27 rutas)
 python scripts/check_migrations.py          # verificación estática del SQL
 python scripts/selftest_check_migrations.py  # autocomprobación del verificador
@@ -41,6 +42,7 @@ node scripts/verify_fase2_b.mjs             # verticales y catálogo en el servi
 node scripts/verify_fase3_b.mjs             # métricas por vertical en el servidor (26 reglas)
 node scripts/verify_fase4_b.mjs             # administrador de grupo en el servidor (41 reglas)
 node scripts/verify_installation.mjs         # instalación completa (15 reglas, solo lectura)
+node scripts/deploy_vercel.mjs --preflight-only  # material de subida, sin credenciales
 ```
 
 Las verificaciones de Node deben quedar en verde antes de dar por cerrada una
@@ -91,8 +93,9 @@ src/lib/domain/           Reglas de negocio puras y sus pruebas
 src/lib/network/          Contexto de red y repositorio de datos (única vía de acceso)
 src/lib/supabase/         Cliente, servidor y tipos de la base de datos
 supabase/migrations/      Historial versionado del esquema
-scripts/                  Provisionamiento, verificaciones estáticas y en vivo
+scripts/                  Provisionamiento, publicación, siembra y verificaciones
 vercel.json               Configuración de despliegue (Vercel)
+.vercelignore             Qué material se sube a Vercel y qué no (no es .gitignore)
 installations/            Ficheros de entorno por cliente — NUNCA se suben
 legacy/                   Material retirado, excluido de typecheck y lint
 docs/                     Documentación técnica
@@ -475,6 +478,49 @@ queda como respaldo heredado y ya no se documenta.
   secundarios**. Consulta en solo lectura y responde 503 si encuentra un
   bloqueo. Es lo que permite comprobar una instalación desplegada sin tocar
   sus datos.
+- `.vercelignore`: decide qué material sale de la máquina. **`.gitignore` no
+  sirve aquí** — protege el repositorio, no la subida de la CLI de Vercel.
+  Quedan fuera `.env.local`, `installations/` (donde viven las claves
+  reales), `supabase/`, `legacy/`, `tests/` y `scripts/`. Lo que sí se sube es
+  lo mínimo: `src/`, `package.json`, `package-lock.json`, `next.config.ts`,
+  `tsconfig.json`, `postcss.config.mjs` y `vercel.json`.
+
+### Publicación automatizada
+
+```powershell
+node scripts/deploy_vercel.mjs --name crm-cliente --env installations/cliente.env
+```
+
+Crea el proyecto en Vercel si no existe, fija las variables del entorno
+Production, configura el Site URL y las Redirect URLs en Supabase, publica y
+verifica la instalación contra la URL pública.
+
+El detalle que este script resuelve y que en una publicación manual se olvida
+constantemente: **las variables `NEXT_PUBLIC_*` se incrustan al compilar**.
+Tienen que estar en el proyecto de Vercel *antes* de la primera publicación, o
+la aplicación sale referencing la base de datos de otro entorno. Si el dominio
+real resulta ser distinto del previsto, el script corrige `APP_URL` y vuelve a
+publicar.
+
+Antes de subir nada revisa el material: aplica `.vercelignore` y busca
+credenciales en lo que se va a enviar. Si encuentra una, se detiene. Se puede
+ejecutar solo, sin token:
+
+```powershell
+node scripts/deploy_vercel.mjs --preflight-only
+```
+
+### Siembra de una demo
+
+```powershell
+node scripts/seed_demo.mjs --ref <proyecto> --email titular@demo.local --password "<clave>"
+```
+
+Un titular, dos socios, cuatro contactos, cuatro oportunidades, plantillas,
+objeción y métricas recalculadas. **Todo se escribe con la sesión del titular**,
+no con la clave de servidor: así lo que se crea pasa por las mismas políticas
+RLS y los mismos triggers que en producción. La clave queda en
+`installations/demo-acceso.txt`, que está ignorado por git, y no se imprime.
 
 ### Provisionamiento: un comando
 
@@ -537,10 +583,15 @@ buena hasta que sale 15/15 en verde.
 
 ### Lo que la Fase 5 no hace
 
-- **No hay despliegue público hecho**: en esta máquina no están instalados ni
-  Docker ni la CLI de Vercel. El empaquetado está verificado con
-  `npm run build` y con la ruta de despliegue documentada, pero el primer
-  despliegue real hay que hacerlo desde la cuenta de Vercel.
+- **No hay despliegue público hecho todavía**: la publicación está
+  automatizada y verificada en seco (`--preflight-only` en verde, 88 ficheros,
+  sin credenciales), pero ejecutarla de verdad requiere dos credenciales que
+  solo el titular de la cuenta puede crear: un `VERCEL_TOKEN` y un token de
+  Supabase con permisos de organización.
+- **El entorno de desarrollo no es apto para exponerse**: las cuentas de
+  prueba de `v4-*@nexus-test.local` usan una contraseña fija escrita en el
+  repositorio. Por eso la demo pública apunta a un proyecto Supabase **nuevo y
+  dedicado**, no al de desarrollo.
 - **No hay marca blanca completa**: solo el nombre, el nombre corto y el lema
   son configurables.
 - **No hay un cliente piloto**: el primer hito es el paquete vendible, no una
@@ -569,11 +620,12 @@ repositorio, y `NEXT_PUBLIC_*` apunta al proyecto B.
 
 El empaquetado **está hecho y verificado**: `vercel.json` y `next.config.ts`
 preparados, versiones fijadas, endpoint de salud de solo lectura,
-provisionamiento parametrizado por cliente, verificador de instalación y guía
-de instalación en `docs/INSTALACION-CLIENTE.md`. Lo que falta es el
-**despliegue público real**, que no se puede ejecutar desde esta máquina (no
-están instalados Docker ni la CLI de Vercel): hay que hacerlo desde la cuenta
-de Vercel con la ruta documentada.
+provisionamiento parametrizado por cliente, verificador de instalación, guía de
+instalación en `docs/INSTALACION-CLIENTE.md`, publicación automatizada con
+revisión previa del material de subida y siembra de demo. Lo que falta es el
+**despliegue público real**, que depende de dos credenciales que hay que crear
+en las cuentas del titular: un token de Vercel y un token de Supabase con
+permisos de organización.
 
 Queda fuera de alcance la supresión jerárquica completa entre grupos y el
 selector de oferta en el alta.

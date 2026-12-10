@@ -29,6 +29,19 @@ function readJson(...parts: string[]): Record<string, unknown> {
   return JSON.parse(read(...parts)) as Record<string, unknown>;
 }
 
+/** Quita los comentarios: lo que se dice de un fichero no es lo que hace. */
+function sinComentarios(source: string): string {
+  return source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+}
+
+/** Lineas utiles de un fichero de exclusion: sin comentarios ni vacias. */
+function lineasUtiles(source: string): string[] {
+  return source
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line && !line.startsWith("#"));
+}
+
 // ---------------------------------------------------------------------------
 // 1. Paquete de despliegue
 // ---------------------------------------------------------------------------
@@ -397,5 +410,130 @@ describe("Paquete vendible", () => {
     const readme = read("README.md");
     expect(readme).toContain("Fase 5");
     expect(readme).toContain("INSTALACION-CLIENTE.md");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 10. Publicacion publica: que se sube y que no
+// ---------------------------------------------------------------------------
+describe("Material que se sube a Vercel", () => {
+  const ignore = read(".vercelignore");
+  const reglas = lineasUtiles(ignore);
+
+  it("existe la lista de exclusion", () => {
+    expect(existsSync(path.join(ROOT, ".vercelignore"))).toBe(true);
+  });
+
+  it("excluye los ficheros con credenciales", () => {
+    // .gitignore protege el repositorio, no la subida de la CLI de Vercel.
+    for (const pattern of [".env.local", "installations", ".env.local.bak"]) {
+      expect(reglas, `falta ${pattern} en .vercelignore`).toContain(pattern);
+    }
+  });
+
+  it("excluye el material que no hace falta para compilar", () => {
+    for (const pattern of ["legacy", "supabase", "tests", "scripts", "docs"]) {
+      expect(reglas, `falta ${pattern} en .vercelignore`).toContain(pattern);
+    }
+  });
+
+  it("no excluye lo que la compilacion necesita", () => {
+    // Tailwind entra por @tailwindcss/postcss: sin postcss.config.mjs la
+    // compilacion sale sin estilos.
+    for (const pattern of ["postcss.config.mjs", "next.config.ts", "vercel.json"]) {
+      expect(reglas, `${pattern} no se puede excluir`).not.toContain(pattern);
+    }
+  });
+
+  it("el publicador revisa el material antes de subirlo", () => {
+    const deploy = read("scripts", "deploy_vercel.mjs");
+    expect(deploy).toContain("preflightSecrets");
+    expect(deploy).toContain(".vercelignore");
+    expect(deploy).toContain("sb_secret_");
+  });
+
+  it("el publicador fija APP_URL antes de compilar y lo corrige si cambia", () => {
+    const deploy = read("scripts", "deploy_vercel.mjs");
+    // Las variables NEXT_PUBLIC_* se incrustan al compilar: si APP_URL se
+    // fija despues, la primera publicacion lleva una URL equivocada.
+    expect(deploy).toContain("values.APP_URL = publicUrl");
+    expect(deploy).toContain("productionDomain");
+  });
+
+  it("el publicador es parametrizable y no imprime el token", () => {
+    const deploy = read("scripts", "deploy_vercel.mjs");
+    for (const flag of ["--name", "--env", "--dry-run", "--no-verify"]) {
+      expect(deploy, `falta ${flag}`).toContain(flag);
+    }
+    expect(deploy).toContain("function mask");
+    expect(deploy).not.toContain("console.log(VERCEL_TOKEN)");
+    expect(deploy).not.toContain("console.log(`  token: ${VERCEL_TOKEN}");
+  });
+
+  it("el publicador usa solo el fichero de entorno indicado", () => {
+    const deploy = read("scripts", "deploy_vercel.mjs");
+    // Si falta una variable en el fichero del cliente, caer en .env.local
+    // apuntaria el despliegue a la base de datos de otro cliente.
+    expect(deploy).toContain("const source = ENV_FILE ? installEnv : localEnv;");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 11. Siembra de la demo
+// ---------------------------------------------------------------------------
+describe("Siembra de la demo", () => {
+  it("el script existe y es parametrizable", () => {
+    expect(existsSync(path.join(ROOT, "scripts", "seed_demo.mjs"))).toBe(true);
+    const seed = read("scripts", "seed_demo.mjs");
+    for (const flag of ["--ref", "--env", "--email", "--password"]) {
+      expect(seed, `falta ${flag}`).toContain(flag);
+    }
+  });
+
+  it("escribe los datos con la sesion del titular, no con la clave de servidor", () => {
+    const seed = read("scripts", "seed_demo.mjs");
+    // Es lo que hace que la siembra pase por las mismas RLS y triggers que
+    // la aplicacion real.
+    expect(seed).toContain("grant_type=password");
+    expect(seed).toContain("ensure_network_bootstrap");
+  });
+
+  it("deja las credenciales en un fichero ignorado por git", () => {
+    const seed = read("scripts", "seed_demo.mjs");
+    expect(seed).toContain("installations");
+    expect(seed).toContain("demo-acceso.txt");
+    expect(read(".gitignore")).toContain("installations/");
+  });
+
+  it("no imprime la clave de la demo", () => {
+    const seed = read("scripts", "seed_demo.mjs");
+    expect(seed).not.toMatch(/console\.log\([^\n]*DEMO_PASSWORD/);
+    expect(seed).not.toMatch(/console\.log\([^\n]*password:\s*\$\{/);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 12. Salidas limpias de los scripts de operacion
+// ---------------------------------------------------------------------------
+describe("Scripts de operacion", () => {
+  it("el provisionador no aborta el proceso de Node", () => {
+    const provision = sinComentarios(read("scripts", "provision_client.mjs"));
+    // process.exit() en Windows deja una asercion de libuv si quedan
+    // descriptores abiertos: el codigo de salida acaba siendo -1073740791.
+    expect(provision).not.toMatch(/process\.exit\(/);
+    expect(provision).toContain("process.exitCode = 1");
+  });
+
+  it("el provisionador explica el error de permisos de organizacion", () => {
+    const provision = read("scripts", "provision_client.mjs");
+    expect(provision).toContain("error.status === 403");
+    expect(provision).toContain("organization_projects_create");
+  });
+
+  it("los scripts de despliegue salen con codigo 1 y no con una excepcion", () => {
+    for (const file of ["deploy_vercel.mjs", "seed_demo.mjs"]) {
+      const source = sinComentarios(read("scripts", file));
+      expect(source, `${file} usa process.exit()`).not.toMatch(/process\.exit\(/);
+    }
   });
 });

@@ -42,19 +42,37 @@ function getArg(name) {
 
 const hasFlag = (flag) => args.includes(flag);
 
-const CLIENT_NAME = getArg('--name');
-const CLIENT_SLUG = getArg('--slug');
-const EXISTING_REF = getArg('--ref');
-const REGION = getArg('--region') || 'europe-west3';
-const DRY_RUN = hasFlag('--dry-run');
-const DB_PASSWORD = getArg('--db-password');
+/**
+ * Salir con error, sin romper el proceso.
+ *
+ * `process.exit()` en Windows aborta con una asercion de libuv si quedan
+ * handles abiertos: basta con que una peticion a la API de gestion haya
+ * fallado. El script terminaba con un fallo de Node en vez de con un codigo
+ * de retorno, y este script se encadena en automatismos. Aqui se marca el
+ * codigo de salida y se desenrolla el flujo con una excepcion sentinel.
+ */
+const SALIR = Symbol('salir');
 
-if (!CLIENT_NAME && !EXISTING_REF) {
-  console.error(
-    'Falta --name (nombre del cliente) o --ref (proyecto existente).',
-  );
-  process.exit(1);
+function salir(mensaje) {
+  if (mensaje) console.error(mensaje);
+  process.exitCode = 1;
+  throw SALIR;
 }
+
+try {
+  const CLIENT_NAME = getArg('--name');
+  const CLIENT_SLUG = getArg('--slug');
+  const EXISTING_REF = getArg('--ref');
+  const REGION = getArg('--region') || 'europe-west3';
+  const DRY_RUN = hasFlag('--dry-run');
+  const DB_PASSWORD = getArg('--db-password');
+
+  if (!CLIENT_NAME && !EXISTING_REF) {
+    console.error(
+      'Falta --name (nombre del cliente) o --ref (proyecto existente).',
+    );
+    salir();
+  }
 
 function slugify(value) {
   return value
@@ -101,7 +119,7 @@ const API = 'https://api.supabase.com/v1';
 
 if (!PAT) {
   console.error('Falta SUPABASE_PAT: hace falta un token de administracion de Supabase.');
-  process.exit(1);
+  salir();
 }
 
 const headers = {
@@ -119,10 +137,24 @@ function mask(value) {
 // ---------------------------------------------------------------------------
 // Utilidades de API
 // ---------------------------------------------------------------------------
+
+/**
+ * Error de la API de gestion, con su codigo HTTP en `status`.
+ *
+ * El codigo importa: el 403 al crear un proyecto significa que al token le
+ * faltan permisos de organizacion, y eso tiene una solucion distinta a
+ * cualquier otro fallo.
+ */
+function apiError(method, pathname, status, text) {
+  const error = new Error(`${method} ${pathname}: HTTP ${status} ${text.slice(0, 300)}`);
+  error.status = status;
+  return error;
+}
+
 async function apiGet(pathname) {
   const res = await fetch(`${API}${pathname}`, { headers });
   const text = await res.text();
-  if (!res.ok) throw new Error(`GET ${pathname}: HTTP ${res.status} ${text.slice(0, 300)}`);
+  if (!res.ok) throw apiError('GET', pathname, res.status, text);
   try {
     return JSON.parse(text);
   } catch {
@@ -137,7 +169,7 @@ async function apiPost(pathname, body) {
     body: JSON.stringify(body),
   });
   const text = await res.text();
-  if (!res.ok) throw new Error(`POST ${pathname}: HTTP ${res.status} ${text.slice(0, 300)}`);
+  if (!res.ok) throw apiError('POST', pathname, res.status, text);
   try {
     return JSON.parse(text);
   } catch {
@@ -387,7 +419,7 @@ if (EXISTING_REF) {
     console.log(`      estado: ${project.status}`);
   } catch (error) {
     console.error(`      ERROR: ${error.message}`);
-    process.exit(1);
+    salir();
   }
 } else {
   console.log(`\n[1/5] Creando proyecto Supabase para "${CLIENT_NAME}"`);
@@ -410,8 +442,28 @@ if (EXISTING_REF) {
       console.log(`      creado: ${ref}`);
       console.log(`      estado: ${project.status}`);
     } catch (error) {
+      // El error de la API de gestion cuando el token no tiene permisos de
+      // organizacion es críptico ("Resource context not found"). Se traduce,
+      // porque la causa es siempre la misma y la solucion la tiene el usuario.
+      if (error.status === 403) {
+        console.error('');
+        console.error('      NO SE PUEDE CREAR EL PROYECTO: falta permiso.');
+        console.error('');
+        console.error('      El token SUPABASE_PAT no tiene permisos de organizacion.');
+        console.error('      Los tokens se crean en Supabase > Account Preferences >');
+        console.error('      Personal Access Tokens, y pueden limitarse a un proyecto.');
+        console.error('      Para crear proyectos hace falta un token con');
+        console.error('      permisos de organizacion (organizaciones_read y');
+        console.error('      organization_projects_create), o acceso completo.');
+        console.error('');
+        console.error('      Alternativa: crear el proyecto a mano en el panel de');
+        console.error('      Supabase y volver a ejecutar este script con');
+        console.error('      --ref <el ref del proyecto>.');
+        console.error('');
+        salir();
+      }
       console.error(`      ERROR: ${error.message}`);
-      process.exit(1);
+      salir();
     }
   }
 }
@@ -528,7 +580,7 @@ if (!ref || DRY_RUN) {
     console.error(
       '      La instalacion NO esta lista. Revisa el proyecto antes de continuar.',
     );
-    process.exit(1);
+    salir();
   }
 
   // Paso 3: sincronizar historial
@@ -585,7 +637,7 @@ if (!ref || DRY_RUN) {
     console.log(`      servidor:  ${mask(secretKey)}`);
   } catch (error) {
     console.error(`      ERROR: ${error.message}`);
-    process.exit(1);
+    salir();
   }
 }
 
@@ -657,3 +709,8 @@ console.log("     values ('correo@titular.com', 'owner', 'Nombre del titular');"
 console.log('  4. Publicar en Vercel y verificar:');
 console.log(`     node scripts/verify_installation.mjs --url https://DOMINIO`);
 console.log('='.repeat(64));
+} catch (error) {
+  // `salir()` desenrolla el flujo con esta excepcion sentinel: aqui solo se
+  // distingue de un fallo real, que se relanza para que Node lo muestre.
+  if (error !== SALIR) throw error;
+}

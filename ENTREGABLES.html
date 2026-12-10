@@ -139,7 +139,7 @@
 
   <header class="hero">
     <p class="kicker">Nexus Network CRM · Índice de entregables</p>
-    <h1>Nueve entregables, una historia</h1>
+    <h1>Diez entregables, una historia</h1>
     <p class="lede">
       Cada fichero es el cierre visual de una fase: qué se construyó, qué se
       comprobó contra el servidor real y qué quedó fuera. Se leen en orden,
@@ -164,6 +164,8 @@
       <a class="step" href="FASE-7-roles-admin.html"><span class="dot"></span>7 · Administrador de grupo</a>
       <span class="step-sep">→</span>
       <a class="step" href="FASE-8-empaquetado-instalacion.html"><span class="dot"></span>8 · Empaquetado e instalación</a>
+      <span class="step-sep">→</span>
+      <a class="step" href="FASE-9-despliegue-publico.html"><span class="dot"></span>9 · Despliegue público</a>
     </div>
   </header>
 
@@ -173,7 +175,7 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16v16H4z"/><path d="M4 9h16M9 20V9"/></svg>
       </div>
       <div>
-        <h2>Los nueve entregables</h2>
+        <h2>Los diez entregables</h2>
         <p class="muted">Cada uno abre con su conclusión y termina con lo que queda pendiente.</p>
       </div>
     </div>
@@ -306,6 +308,21 @@
       </div>
       <a class="open" href="FASE-8-empaquetado-instalacion.html">Abrir →</a>
     </div>
+
+    <div class="doc">
+      <div class="num">9<small>Despliegue público</small></div>
+      <div>
+        <h3>El último mile, y por qué no puede ser público el entorno de desarrollo</h3>
+        <div class="file">FASE-9-despliegue-publico.html</div>
+        <p class="desc">La publicación automatizada, la siembra de la demo y la revisión del material que sale de la máquina. Incluye el hallazgo que decide la arquitectura del despliegue: las cuentas de prueba del entorno de desarrollo tienen la contraseña escrita en el repositorio, así que la demo necesita una base de datos nueva y aislada. Y termina con lo único que queda: dos credenciales que solo puedes crear tú.</p>
+        <ul class="toc">
+          <li>El camino de la publicación</li><li>Lo que sale de tu máquina</li>
+          <li>Dos bases de datos, no una</li><li>Lo que necesito de ti</li>
+          <li>Estado verificado</li><li>Entregado y pendiente</li>
+        </ul>
+      </div>
+      <a class="open" href="FASE-9-despliegue-publico.html">Abrir →</a>
+    </div>
   </section>
 
   <section>
@@ -315,7 +332,7 @@
       </div>
       <div>
         <h2>El hilo que los atraviesa</h2>
-        <p class="muted">Los nueve entregables no cuentan nueve historias: cuentan una, por partes.</p>
+        <p class="muted">Los diez entregables no cuentan diez historias: cuentan una, por partes.</p>
       </div>
     </div>
 
@@ -335,7 +352,7 @@
         <h3>Todo se comprobó contra el servidor real</h3>
         <ul>
           <li><b>181 reglas en verde</b> — 28 de privacidad, 27 de capa de datos, 22 de Fase 1, 22 de Fase 2, 26 de Fase 3, 41 de Fase 4 y 15 de instalación, ejecutadas contra el proyecto B.</li>
-          <li><b>159 pruebas automáticas</b> — incluidas las de dominio, y el typecheck y el lint en cero.</li>
+          <li><b>174 pruebas automáticas</b> — incluidas las de dominio, y el typecheck y el lint en cero.</li>
           <li><b>Sin regresiones</b> — cada nueva fase vuelve a pasar las verificaciones anteriores, que no son compatibles entre sí y se ejecutan en serie.</li>
           <li><b>Los defectos se documentan</b> — cada fallo encontrado aparece en su entregable, con su causa y su arreglo. No hay ninguno escondido.</li>
         </ul>
@@ -343,14 +360,14 @@
     </div>
 
     <div class="note" style="margin-top:18px">
-      <b>Cómo leerlos:</b> si quieres el contexto de por qué existe el producto, empieza por el 0 y sigue en orden. Si solo quieres saber qué se está construyendo y qué falta, el 8 te da el estado actual y el siguiente bloque de trabajo.
+      <b>Cómo leerlos:</b> si quieres el contexto de por qué existe el producto, empieza por el 0 y sigue en orden. Si solo quieres saber qué se está construyendo y qué falta, el 9 te da el estado actual y el siguiente bloque de trabajo.
     </div>
   </section>
 
   <footer>
     <p>
       NEXUS NETWORK CRM · Índice de entregables.
-      Los nueve ficheros están en la raíz del repositorio y se abren con doble clic.
+      Los diez ficheros están en la raíz del repositorio y se abren con doble clic.
     </p>
   </footer>
 </div>

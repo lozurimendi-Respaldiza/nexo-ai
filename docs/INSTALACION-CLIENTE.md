@@ -117,9 +117,73 @@ En Supabase → *Authentication* → *URL Configuration*:
 Esto es obligatorio: los enlaces de confirmación de correo y las invitaciones
 que envía el titular a sus socios se construyen a partir de `APP_URL`.
 
+### Publicación automatizada
+
+Los pasos anteriores se pueden hacer de una vez con
+`scripts/deploy_vercel.mjs`, que además se encarga de un detalle que se olvida
+a menudo: **las variables `NEXT_PUBLIC_*` se incrustan al compilar**, así que
+tienen que estar en el proyecto de Vercel *antes* de la primera publicación.
+
+```powershell
+node scripts/deploy_vercel.mjs --name crm-cliente --env installations/cliente.env
+```
+
+Qué hace, en orden:
+
+1. **Revisa el material de subida** — aplica `.vercelignore` y busca
+   credenciales en lo que se va a enviar. Si encuentra una, se detiene.
+2. **Crea el proyecto** en Vercel si no existe.
+3. **Fija las variables** del entorno Production.
+4. **Configura** el Site URL y las Redirect URLs en Supabase.
+5. **Publica** en producción y, si el dominio real no era el previsto,
+   corrige `APP_URL` y vuelve a publicar.
+6. **Verifica** la instalación contra la URL pública.
+
+Opciones: `--dry-run` (no toca nada), `--no-verify` (no verifica),
+`--scope <equipo>` (si el token pertenece a un equipo de Vercel).
+
+> El token de Vercel se lee de `VERCEL_TOKEN` en `.env.local`. Se crea en
+> <https://vercel.com/account/tokens>. **Nunca** se escribe en el repositorio.
+
+#### Qué se sube y qué no
+
+`.vercelignore` decide qué material sale de la máquina. `.gitignore` no sirve
+aquí: protege el repositorio, no la subida de la CLI. Quedan fuera `.env.local`,
+`installations/` (donde viven las claves reales), `supabase/` (SQL y datos de
+conexión del entorno de desarrollo), `legacy/`, `tests/`, `scripts/` y los
+entregables en HTML.
+
 ---
 
-## 4. Dar de alta al titular
+## 4. Sembrar una demo
+
+Para una demostración comercial no hace falta un cliente real: basta con un
+titular, dos socios y unas cuantas oportunidades que teach que la herramienta
+funciona.
+
+```powershell
+node scripts/seed_demo.mjs --ref <proyecto> --email titular@demo.local --password "<clave>"
+```
+
+Qué hace, en orden:
+
+1. Da de alta al titular en la lista blanca (`private.account_registry`).
+2. Crea su cuenta de autenticación ya confirmada.
+3. **Inicia sesión con su propia cuenta** y llama al arranque de la red.
+4. A partir de ahí escribe **todo con la sesión del titular**, no con la clave
+   de servidor: lo que se crea pasa por las mismas políticas RLS y los mismos
+   triggers que en producción. Si algo no debería poder hacerse, el script falla.
+5. Crea dos socios, cuatro contactos con sus datos de vertical, cuatro
+   oportunidades, dos plantillas y una objeción, y recalcula las métricas.
+
+La clave de la demo se escribe en `installations/demo-acceso.txt`, que está
+ignorado por git. El script no la imprime.
+
+Es idempotente: se puede repetir sin duplicar nada.
+
+---
+
+## 5. Dar de alta al titular
 
 El alta de cuentas exige **lista blanca** (`private.account_registry`). Sin esta
 inserción, el primer usuario no puede entrar.
@@ -134,7 +198,7 @@ propio árbol de socios vacío, que va creando desde *Socios*.
 
 ---
 
-## 5. Verificar la instalación
+## 6. Verificar la instalación
 
 ```powershell
 node scripts/verify_installation.mjs --url https://crm.cliente.com
@@ -159,12 +223,12 @@ Es un comprobador **de solo lectura**: no modifica nada. Cubre cinco secciones:
    lectura**: no crea ni modifica nada. Devuelve 503 si encuentra un bloqueo.
 
 Todas las comprobaciones deben salir en verde antes de entregar la instalación
-al cliente. Con `--skip-http` se omite la sección 5 (útil antes de publicar,
-cuando todavía no hay dominio).
+al cliente. Con `--skip-http` se omite la sección 5 del comprobador (útil antes
+de publicar, cuando todavía no hay dominio).
 
 ---
 
-## 6. Mantenimiento
+## 7. Mantenimiento
 
 ### Actualizar una instalación existente
 
@@ -209,10 +273,11 @@ No pueden ejecutarse en paralelo: comparten proyecto. Por eso
 
 ---
 
-## 7. Lista de comprobación de entrega
+## 8. Lista de comprobación de entrega
 
 - [ ] `npm run typecheck`, `npm run lint`, `npm test` y `npm run build` en verde.
 - [ ] `node scripts/verify_installation.mjs --url https://crm.cliente.com` en verde, 15/15.
+- [ ] `node scripts/deploy_vercel.mjs --preflight-only` en verde (material de subida sin credenciales).
 - [ ] `APP_URL` en Vercel apunta al dominio real (https).
 - [ ] Site URL y Redirect URLs configurados en Supabase.
 - [ ] Titular en la lista blanca de `private.account_registry`.
@@ -224,7 +289,24 @@ No pueden ejecutarse en paralelo: comparten proyecto. Por eso
 
 ---
 
-## 8. Problemas frecuentes
+## 9. Problemas frecuentes
+
+**El publicador dice que encuentra credenciales en el material de subida.**
+Está haciendo bien su trabajo. El fichero señalado tiene que estar en
+`.vercelignore`; si es un `.env`, su contenido no debería estar en la máquina
+desde la que se publica.
+
+**La publicación falla con "Resource context not found" al crear el proyecto.**
+El token de Supabase no puede leer la organización a la que pertenece el
+proyecto. El token de la cuenta personal no vale: hay que usar un token de
+organización, con permiso de lectura de organizaciones y de creación de
+proyectos. En la API de Supabase, en *Access Tokens*.
+
+**La primera versión publicada tiene la URL equivocada.**
+`APP_URL` se fija antes de compilar porque las variables `NEXT_PUBLIC_*` se
+incrustan en el JavaScript del navegador durante la compilación. El script
+detecta la diferencia y vuelve a publicar; si se publica a mano, hay que
+corregir `APP_URL` y republicar.
 
 **El alta de cuenta no funciona.**
 Falta la entrada en `private.account_registry`. El registro de la lista blanca

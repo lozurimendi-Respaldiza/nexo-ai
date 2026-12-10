@@ -1,0 +1,419 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>NEXUS NETWORK CRM · Despliegue público · lo que falta</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display&family=Outfit:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+<style>
+  :root{
+    --bg:#f7f5f0;
+    --card:#ffffff;
+    --line:#e9e3d6;
+    --line-soft:#f1ece1;
+    --primary:#2f6f5e;
+    --primary-soft:rgba(47,111,94,.08);
+    --primary-mid:rgba(47,111,94,.20);
+    --ink:#14171e;
+    --body:#3a4256;
+    --muted:#7c7a72;
+    --faint:#c9c4b8;
+    --warn:#b06367;
+    --warn-soft:rgba(176,99,103,.10);
+    --radius:16px;
+  }
+  *{box-sizing:border-box;}
+  html,body{margin:0;padding:0;}
+  body{
+    background:var(--bg);
+    color:var(--body);
+    font-family:'Outfit',system-ui,sans-serif;
+    font-size:16px;
+    line-height:1.6;
+    -webkit-font-smoothing:antialiased;
+  }
+  .wrap{max-width:1080px;margin:0 auto;padding:56px 24px 96px;}
+  h1,h2,h3{font-family:'DM Serif Display',Georgia,serif;font-weight:400;color:var(--ink);letter-spacing:-.005em;}
+  h1{font-size:clamp(30px,4.6vw,46px);line-height:1.12;margin:0 0 14px;}
+  h2{font-size:clamp(22px,2.8vw,29px);line-height:1.2;margin:0 0 6px;}
+  h3{font-size:18px;margin:0 0 4px;}
+  p{margin:0 0 12px;}
+  .lede{font-size:18px;max-width:68ch;}
+  .muted{color:var(--muted);font-size:14px;}
+  code,.mono{font-family:'JetBrains Mono',monospace;font-size:13px;}
+  .kicker{
+    font-family:'JetBrains Mono',monospace;font-size:12px;letter-spacing:.14em;
+    text-transform:uppercase;color:var(--primary);margin-bottom:14px;
+  }
+  .hero{border-bottom:1px solid var(--line);padding-bottom:40px;margin-bottom:56px;}
+  .verdict{
+    display:inline-flex;align-items:center;gap:10px;
+    background:var(--primary-soft);color:var(--primary);
+    border:1px solid var(--primary-mid);
+    border-radius:999px;padding:7px 16px;font-size:14px;font-weight:500;margin-bottom:22px;
+  }
+  .verdict svg{width:16px;height:16px;flex:0 0 auto;}
+  section{margin-bottom:64px;}
+  .sec-head{display:flex;align-items:flex-start;gap:14px;margin-bottom:24px;}
+  .sec-head .ic{
+    flex:0 0 auto;width:34px;height:34px;border-radius:9px;
+    background:var(--primary-soft);color:var(--primary);
+    display:flex;align-items:center;justify-content:center;margin-top:2px;
+  }
+  .sec-head .ic svg{width:18px;height:18px;}
+  .card{
+    background:var(--card);border:1px solid var(--line);border-radius:var(--radius);
+    padding:26px;box-shadow:0 2px 8px rgba(0,0,0,.04);
+  }
+
+  /* ---Pipeline vertical con estados --- */
+  .steps{list-style:none;margin:0;padding:0;position:relative;}
+  .steps::before{
+    content:"";position:absolute;left:13px;top:12px;bottom:12px;width:2px;
+    background:var(--line);
+  }
+  .steps li{position:relative;padding:0 0 26px 48px;}
+  .steps li:last-child{padding-bottom:0;}
+  .steps li::before{
+    content:"";position:absolute;left:4px;top:4px;width:20px;height:20px;border-radius:50%;
+    background:var(--card);border:2px solid var(--faint);
+  }
+  .steps li.done::before{border-color:var(--primary);background:var(--primary);}
+  .steps li.done::after{
+    content:"";position:absolute;left:10px;top:10px;width:8px;height:8px;border-radius:50%;
+    background:var(--card);
+  }
+  .steps li.blocked::before{border-color:var(--warn);}
+  .steps .row{display:flex;flex-wrap:wrap;align-items:baseline;gap:10px;}
+  .steps .t{font-weight:600;color:var(--ink);font-size:16px;}
+  .steps .d{font-size:14px;color:var(--muted);max-width:64ch;margin-top:2px;}
+  .tag{
+    font-family:'JetBrains Mono',monospace;font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;
+    border-radius:999px;padding:3px 10px;border:1px solid var(--line);color:var(--muted);
+    background:var(--line-soft);white-space:nowrap;
+  }
+  .tag.ok{color:var(--primary);background:var(--primary-soft);border-color:var(--primary-mid);}
+  .tag.wait{color:var(--warn);background:var(--warn-soft);border-color:rgba(176,99,103,.25);}
+  .cmd{
+    font-family:'JetBrains Mono',monospace;font-size:12px;color:var(--primary);
+    background:var(--primary-soft);border-radius:6px;padding:5px 9px;word-break:break-all;
+    display:inline-block;margin-top:8px;
+  }
+
+  /* --- Barras comparativas --- */
+  .bench{display:grid;grid-template-columns:210px 1fr 92px;gap:14px;align-items:center;padding:8px 0;}
+  @media(max-width:640px){.bench{grid-template-columns:1fr;gap:4px;}}
+  .bench-label{font-size:14px;color:var(--body);}
+  .bench-track{height:16px;background:var(--line-soft);border-radius:6px;overflow:hidden;}
+  .bench-fill{height:100%;background:var(--primary);border-radius:6px;}
+  .bench-fill.soft{background:var(--primary-mid);}
+  .bench-val{font-family:'JetBrains Mono',monospace;font-size:12.5px;color:var(--muted);text-align:right;}
+  @media(max-width:640px){.bench-val{text-align:left;}}
+
+  /* --- Chips de exclusiones --- */
+  .chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:18px;}
+  .chip{
+    font-family:'JetBrains Mono',monospace;font-size:12px;color:var(--muted);
+    background:var(--line-soft);border:1px solid var(--line);border-radius:8px;padding:6px 10px;
+  }
+  .chip.danger{color:var(--warn);background:var(--warn-soft);border-color:rgba(176,99,103,.25);}
+
+  /* --- Dos carriles: desarrollo vs demo --- */
+  .lanes{display:grid;grid-template-columns:1fr 1fr;gap:18px;}
+  @media(max-width:860px){.lanes{grid-template-columns:1fr;}}
+  .lane{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:22px;}
+  .lane.bad{border-color:rgba(176,99,103,.35);}
+  .lane .who{font-family:'DM Serif Display',serif;font-size:22px;color:var(--ink);margin-bottom:2px;}
+  .lane .stack{display:flex;flex-direction:column;gap:8px;margin-top:16px;}
+  .box{border:1px solid var(--line);border-radius:10px;padding:11px 13px;background:var(--line-soft);font-size:13.5px;}
+  .box b{color:var(--ink);font-weight:600;}
+  .box.db{background:var(--primary-soft);border-color:var(--primary-mid);color:var(--primary);}
+  .box.db b{color:var(--primary);}
+  .box.stop{background:var(--warn-soft);border-color:rgba(176,99,103,.30);color:var(--warn);}
+  .box.stop b{color:var(--warn);}
+  .box .tag{font-family:'JetBrains Mono',monospace;font-size:10.5px;color:var(--muted);display:block;margin-bottom:2px;}
+
+  /* --- Bloqueos --- */
+  .block{
+    background:var(--card);border:1px solid var(--line);border-radius:14px;
+    padding:22px;margin-bottom:16px;display:grid;grid-template-columns:44px 1fr;gap:16px;
+  }
+  @media(max-width:640px){.block{grid-template-columns:1fr;}}
+  .block .num{
+    width:44px;height:44px;border-radius:12px;background:var(--warn-soft);
+    border:1px solid rgba(176,99,103,.25);color:var(--warn);
+    display:flex;align-items:center;justify-content:center;
+    font-family:'DM Serif Display',serif;font-size:20px;
+  }
+  .block .body h3{font-family:'Outfit',sans-serif;font-weight:600;font-size:17px;margin-bottom:2px;}
+  .block .body p{font-size:14.5px;color:var(--muted);max-width:70ch;}
+  .block ol{margin:10px 0 0;padding-left:20px;font-size:14.5px;}
+  .block ol li{margin-bottom:6px;}
+  .block .where{
+    margin-top:12px;font-family:'JetBrains Mono',monospace;font-size:12px;color:var(--primary);
+    background:var(--primary-soft);border-radius:6px;padding:8px 10px;display:inline-block;word-break:break-all;
+  }
+
+  /* --- Verificaciones --- */
+  .kv{display:grid;grid-template-columns:230px 1fr;row-gap:0;column-gap:18px;margin:0;}
+  .kv dt{
+    color:var(--muted);border-bottom:1px dashed var(--line);padding:10px 0;font-size:14px;
+  }
+  .kv dd{
+    margin:0;border-bottom:1px dashed var(--line);padding:10px 0;
+    font-size:14.5px;color:var(--ink);display:flex;align-items:center;gap:9px;
+  }
+  .kv dd .dot{width:9px;height:9px;border-radius:50%;background:var(--primary);flex:0 0 auto;}
+  @media(max-width:640px){
+    .kv{grid-template-columns:1fr;}
+    .kv dt{border-bottom:none;padding-bottom:0;}
+    .kv dd{border-bottom:1px dashed var(--line);padding-top:2px;}
+  }
+
+  /* --- Dos paneles finales --- */
+  .panels{display:grid;grid-template-columns:1fr 1fr;gap:18px;}
+  @media(max-width:860px){.panels{grid-template-columns:1fr;}}
+  .panel{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:22px;}
+  .panel h3{font-family:'Outfit',sans-serif;font-weight:600;font-size:17px;margin-bottom:12px;}
+  .panel ul{margin:0;padding-left:0;list-style:none;}
+  .panel li{
+    display:flex;gap:10px;align-items:flex-start;font-size:14.5px;padding:7px 0;
+    border-bottom:1px solid var(--line-soft);
+  }
+  .panel li:last-child{border-bottom:none;}
+  .panel li svg{width:16px;height:16px;flex:0 0 auto;margin-top:4px;color:var(--primary);}
+  .panel.pending li svg{color:var(--warn);}
+
+  footer{
+    border-top:1px solid var(--line);padding-top:24px;color:var(--muted);font-size:13.5px;
+    display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px;
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header class="hero">
+    <div class="kicker">Fase 5 · Cierre del despliegue</div>
+    <div class="verdict">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+      Paquete verificado · 174 pruebas en verde · 88 ficheros de subida sin credenciales
+    </div>
+    <h1>Todo el camino está hecho.<br>Solo faltan dos credenciales tuyas.</h1>
+    <p class="lede">La publicación en Vercel, la siembra de la demo y la revisión del material que se sube están implementadas, probadas y documentadas. Lo que no puedo hacer desde aquí es crear una cuenta de Vercel ni un token de Supabase: eso exige un inicio de sesión que es tuyo. En cuanto los dos estén, el despliegue es un comando.</p>
+  </header>
+
+  <section>
+    <div class="sec-head">
+      <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg></div>
+      <div>
+        <h2>El camino de la publicación, paso a paso</h2>
+        <p class="muted">Un solo script: <code>node scripts/deploy_vercel.mjs</code>. Los pasos verificados son los que ya se pueden ejecutar hoy.</p>
+      </div>
+    </div>
+
+    <ol class="steps">
+      <li class="done">
+        <div class="row"><span class="t">Revisión del material de subida</span><span class="tag ok">verificado</span></div>
+        <p class="d">Aplica <code>.vercelignore</code> y busca credenciales en lo que se va a enviar. Si encuentra una, se detiene antes de tocar la red. Se puede ejecutar solo, sin token.</p>
+        <span class="cmd">node scripts/deploy_vercel.mjs --preflight-only</span>
+      </li>
+      <li class="blocked">
+        <div class="row"><span class="t">Proyecto en Vercel</span><span class="tag wait">espera VERCEL_TOKEN</span></div>
+        <p class="d">Crea el proyecto si no existe y resuelve el dominio de producción. Si el nombre está ocupado por otra cuenta, prueba con un sufijo.</p>
+      </li>
+      <li class="blocked">
+        <div class="row"><span class="t">Variables del entorno Production</span><span class="tag wait">espera VERCEL_TOKEN</span></div>
+        <p class="d">Borra las que gestiona el script y las vuelve a crear. <b>Van antes de compilar</b>: las variables <code>NEXT_PUBLIC_*</code> se incrustan en el JavaScript del navegador, y si llegan después, la aplicación publicada apunta a la base de datos equivocada.</p>
+      </li>
+      <li class="blocked">
+        <div class="row"><span class="t">Site URL y Redirect URLs en Supabase</span><span class="tag wait">espera VERCEL_TOKEN</span></div>
+        <p class="d">Sin esto el alta de cuenta funciona pero los correos de confirmación y las invitaciones a socios vuelven a una URL que no existe.</p>
+      </li>
+      <li class="blocked">
+        <div class="row"><span class="t">Publicación en producción</span><span class="tag wait">espera VERCEL_TOKEN</span></div>
+        <p class="d">Si el dominio real resulta no ser el previsto, el script corrige <code>APP_URL</code> y vuelve a publicar por su cuenta.</p>
+      </li>
+      <li class="blocked">
+        <div class="row"><span class="t">Verificación contra la URL pública</span><span class="tag wait">espera VERCEL_TOKEN</span></div>
+        <p class="d">El mismo verificador de instalación, contra el dominio real y con la sección HTTP activada: 15 comprobaciones, todas de solo lectura.</p>
+      </li>
+    </ol>
+  </section>
+
+  <section>
+    <div class="sec-head">
+      <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg></div>
+      <div>
+        <h2>Lo que sale de tu máquina y lo que no</h2>
+        <p class="muted">La CLI de Vercel sube el directorio de trabajo tal cual. <code>.gitignore</code> no protege de eso: protege el repositorio, no la subida.</p>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="bench">
+        <span class="bench-label">Ficheros en la carpeta</span>
+        <div class="bench-track"><div class="bench-fill soft" style="width:100%"></div></div>
+        <span class="bench-val">120</span>
+      </div>
+      <div class="bench">
+        <span class="bench-label">Ficheros que se suben</span>
+        <div class="bench-track"><div class="bench-fill" style="width:73%"></div></div>
+        <span class="bench-val">88</span>
+      </div>
+      <div class="bench">
+        <span class="bench-label">Credenciales detectadas</span>
+        <div class="bench-track"><div class="bench-fill" style="width:2%"></div></div>
+        <span class="bench-val">0</span>
+      </div>
+
+      <div class="chips">
+        <span class="chip danger">.env.local</span>
+        <span class="chip danger">installations/</span>
+        <span class="chip danger">supabase/</span>
+        <span class="chip">legacy/</span>
+        <span class="chip">tests/</span>
+        <span class="chip">scripts/</span>
+        <span class="chip">docs/</span>
+        <span class="chip">*.csv</span>
+        <span class="chip">FASE-*.html</span>
+      </div>
+
+      <p class="muted" style="margin-top:18px;margin-bottom:0">Lo que sí sube: <code>src/</code>, <code>package.json</code>, <code>package-lock.json</code>, <code>next.config.ts</code>, <code>tsconfig.json</code>, <code>postcss.config.mjs</code> y <code>vercel.json</code>. Ni una línea más.</p>
+    </div>
+  </section>
+
+  <section>
+    <div class="sec-head">
+      <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg></div>
+      <div>
+        <h2>Por qué la demo no puede ir contra el entorno de desarrollo</h2>
+        <p class="muted">No es una preferencia de higiene: es un problema de seguridad concreto.</p>
+      </div>
+    </div>
+
+    <div class="lanes">
+      <div class="lane bad">
+        <div class="who">Proyecto B · desarrollo</div>
+        <div class="muted">El que usamos para desarrollar y verificar</div>
+        <div class="stack">
+          <div class="box stop"><span class="tag">bloqueante</span><b>Cuentas de prueba con contraseña fija</b> — <code>v4-*@nexus-test.local</code>, con la contraseña escrita en los scripts del repositorio.</div>
+          <div class="box"><span class="tag">ademas</span>Esquema completo y datos de prueba de seis fases de verificación.</div>
+          <div class="box stop"><span class="tag">veredicto</span>No apto para exponerse en Internet.</div>
+        </div>
+      </div>
+      <div class="lane">
+        <div class="who">Proyecto demo · nuevo</div>
+        <div class="muted">Uno limpio, dedicado a la demostración</div>
+        <div class="stack">
+          <div class="box db"><span class="tag">nuevo</span><b>Base de datos aislada</b> — creada desde cero, con las 13 migraciones aplicadas.</div>
+          <div class="box"><span class="tag">sembrado</span>Un titular, dos socios, cuatro contactos, cuatro oportunidades, plantillas y una objeción.</div>
+          <div class="box db"><span class="tag">con sesion del titular</span>Todo se escribe con la sesión del titular, no con la clave de servidor: la siembra pasa por las mismas RLS y triggers que la aplicación real.</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="sec-head">
+      <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11 12 14l8-8"/><path d="M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h9"/></svg></div>
+      <div>
+        <h2>Lo que necesito de ti</h2>
+        <p class="muted">Dos acciones físicas. Ninguna es una decisión: es crear una credencial en una cuenta que ya es tuya.</p>
+      </div>
+    </div>
+
+    <div class="block">
+      <div class="num">1</div>
+      <div class="body">
+        <h3>Un token de Supabase con permisos de organización</h3>
+        <p>El token actual solo alcanza al proyecto B: al pedirle la lista de organizaciones responde <code>403 organizations_read</code>, y por eso no puede crear el proyecto nuevo de la demo. Necesita acceso de organización, no solo a un proyecto.</p>
+        <ol>
+          <li>Supabase → <b>Account Preferences → Access Tokens</b> → <b>Generate new token</b>.</li>
+          <li>Permisos: lectura de organizaciones y creación de proyectos dentro de la organización.</li>
+          <li>Reemplaza la línea <code>SUPABASE_PAT=</code> de <code>.env.local</code>.</li>
+        </ol>
+        <span class="where">SUPABASE_PAT=sbp_...</span>
+      </div>
+    </div>
+
+    <div class="block">
+      <div class="num">2</div>
+      <div class="body">
+        <h3>Un token de Vercel</h3>
+        <p>Da acceso a la API y a la CLI. Es lo único que impide crear el proyecto, fijar las variables y publicar.</p>
+        <ol>
+          <li>Vercel → <b>Account Settings → Tokens</b> → <b>Generate Token</b>.</li>
+          <li>Añade la línea a <code>.env.local</code>:</li>
+        </ol>
+        <span class="where">VERCEL_TOKEN=...</span>
+      </div>
+    </div>
+
+    <p class="muted">En cuanto los dos estén en <code>.env.local</code>, la secuencia es: crear el proyecto de la demo, sembrarlo, publicarlo y verificarlo. Los dos scripts ya están escritos, probados y revisados; lo que queda es ejecutarlos.</p>
+  </section>
+
+  <section>
+    <div class="sec-head">
+      <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="m7 14 4-4 3 3 5-6"/></svg></div>
+      <div>
+        <h2>Estado verificado</h2>
+        <p class="muted">Todo lo de esta tabla se ha ejecutado en esta máquina contra el repositorio actual.</p>
+      </div>
+    </div>
+
+    <div class="card">
+      <dl class="kv">
+        <dt>Tipos</dt><dd><span class="dot"></span>0 errores</dd>
+        <dt>Lint</dt><dd><span class="dot"></span>0 errores, 0 avisos</dd>
+        <dt>Pruebas</dt><dd><span class="dot"></span>174 en verde, 13 ficheros</dd>
+        <dt>Compilación</dt><dd><span class="dot"></span>27 rutas, 0 errores</dd>
+        <dt>Material de subida</dt><dd><span class="dot"></span>88 ficheros, 0 credenciales</dd>
+        <dt>Instalación (proyecto B)</dt><dd><span class="dot"></span>15 de 15 comprobaciones</dd>
+        <dt>Privacidad en el servidor</dt><dd><span class="dot"></span>28 reglas</dd>
+        <dt>Capa de datos en el servidor</dt><dd><span class="dot"></span>27 reglas</dd>
+      </dl>
+    </div>
+  </section>
+
+  <section>
+    <div class="sec-head">
+      <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></div>
+      <div>
+        <h2>Entregado y pendiente</h2>
+      </div>
+    </div>
+
+    <div class="panels">
+      <div class="panel">
+        <h3>Entregado</h3>
+        <ul>
+          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg><span>Publicación automatizada: proyecto, variables, autenticación de Supabase, publicación y verificación en un comando.</span></li>
+          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg><span>Revisión previa del material de subida, con detección de credenciales.</span></li>
+          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg><span>Siembra de demo con la sesión del titular, idempotente y con credenciales fuera del repositorio.</span></li>
+          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg><span>Diagnóstico del 403 de permisos de organización, en el mensaje del propio script.</span></li>
+          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg><span>Manual de instalación y README actualizados con la ruta completa.</span></li>
+        </ul>
+      </div>
+      <div class="panel pending">
+        <h3>Pendiente de tus dos credenciales</h3>
+        <ul>
+          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg><span>Token de Supabase con permisos de organización.</span></li>
+          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg><span>Token de Vercel.</span></li>
+          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg><span>Crear el proyecto Supabase de la demo y sembrarlo.</span></li>
+          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg><span>Publicar y verificar la URL pública.</span></li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <footer>
+    <span>NEXUS NETWORK CRM · Fase 5 · cierre del despliegue público</span>
+    <span class="mono">65a1753 → rama main</span>
+  </footer>
+
+</div>
+</body>
+</html>
