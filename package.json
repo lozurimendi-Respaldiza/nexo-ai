@@ -17,7 +17,8 @@
     "build:apply-all": "python scripts/build_apply_all.py",
     "strip:bom": "python scripts/strip_bom.py",
     "center:brand": "python scripts/centralize_brand.py",
-    "verify:install": "node scripts/verify_installation.mjs"
+    "verify:install": "node scripts/verify_installation.mjs",
+    "check:credentials": "node scripts/check_deploy_credentials.mjs"
   },
   "dependencies": {
     "@supabase/ssr": "0.12.7",

@@ -42,6 +42,7 @@ node scripts/verify_fase2_b.mjs             # verticales y catálogo en el servi
 node scripts/verify_fase3_b.mjs             # métricas por vertical en el servidor (26 reglas)
 node scripts/verify_fase4_b.mjs             # administrador de grupo en el servidor (41 reglas)
 node scripts/verify_installation.mjs         # instalación completa (15 reglas, solo lectura)
+node scripts/check_deploy_credentials.mjs    # ¿están las credenciales de publicación?
 node scripts/deploy_vercel.mjs --preflight-only  # material de subida, sin credenciales
 ```
 
